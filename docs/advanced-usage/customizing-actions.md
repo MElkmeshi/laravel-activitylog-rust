@@ -3,13 +3,13 @@ title: Customizing actions
 weight: 7
 ---
 
-The package uses actions for its core operations. Implement their traits to customize behavior.
+The package uses action traits for its core operations. You can implement these to customize behavior.
 
 ## Available actions
 
 ### LogActivityAction
 
-Called every time an activity is logged. Handles description placeholders, transforming changes and saving the activity. The logger calls the subject's `before_activity_logged` hook before saving.
+Called every time an activity is logged. Handles description placeholder replacement, transforming changes, and saving the activity to the database. The logger calls `before_activity_logged()` on the subject before saving.
 
 ### CleanActivityLogAction
 
@@ -17,30 +17,35 @@ Called by the `activitylog:clean` command. Handles deleting old activity records
 
 ## Overriding an action
 
-Implement the action trait and override the methods you want to customize:
+Create a struct that implements the original action trait and override the methods you want to customize:
+
+```rust
+use std::sync::mpsc::Sender;
+use spatie_activitylog::{Activity, Database, Error, LogActivityAction, Result};
+
+struct CustomLogActivityAction { queue: Sender<Activity> }
+
+impl LogActivityAction for CustomLogActivityAction {
+    fn save(&self, _database: &mut dyn Database, _table: &str, activity: &mut Activity) -> Result<()> {
+        // Dispatch to a worker instead of saving synchronously.
+        self.queue.send(activity.clone()).map_err(|error| Error::Backend(error.to_string()))
+    }
+}
+```
+
+Then register it on your logger:
 
 ```rust
 use std::sync::Arc;
-use spatie_activitylog::{Activity, ActivityLog, LogActivityAction, Result};
-
-struct CustomLogActivityAction;
-
-impl LogActivityAction for CustomLogActivityAction {
-    fn transform_changes(&self, activity: &mut Activity) -> Result<()> {
-        activity.properties.insert("source".into(), "backoffice".into());
-        Ok(())
-    }
-}
-
 let mut logger = ActivityLog::default();
-logger.log_action = Arc::new(CustomLogActivityAction);
+logger.log_action = Arc::new(CustomLogActivityAction { queue });
 ```
 
-Set `logger.clean_action` to override cleanup. Configure the resolved logger in your service provider when using custom actions across requests.
+Set `logger.clean_action` to override cleanup. The example uses an in-process channel; use a durable queue for delivery across process restarts. Configure the logger in your service provider when using custom actions across requests.
 
 ## Manipulating changes
 
-To modify the changes before they're saved, override `transform_changes`. For example, remove sensitive fields:
+To modify the changes map before it's saved (e.g. removing sensitive fields), override `transform_changes()`:
 
 ```rust
 use spatie_activitylog::{Activity, LogActivityAction, Result};
@@ -57,11 +62,6 @@ impl LogActivityAction for RedactPasswordAction {
         Ok(())
     }
 }
-# let mut activity = Activity::new(None, 0);
-# activity.attribute_changes = serde_json::json!({"attributes": {"password": "secret", "name": "Freek"}, "old": {"password": "old"}}).as_object().unwrap().clone();
-# RedactPasswordAction.transform_changes(&mut activity).unwrap();
-# assert_eq!(activity.attribute_changes["attributes"], serde_json::json!({"name": "Freek"}));
-# assert_eq!(activity.attribute_changes["old"], serde_json::json!({}));
 ```
 
 ## Overridable methods

@@ -64,6 +64,15 @@ This targets the current source, not v4 APIs removed upstream.
   or install a custom resolver. `default_causer(None)` clears an override; only
   `caused_by_anonymous` forces anonymity. Use separate scopes for concurrent work.
 
+## Model keys
+
+For UUIDs or other string IDs, use a string-key table and implement `Model::key`
+and `Model::set_key` instead of the integer ID methods. Return `Key::String` from
+`key` and assign the string received by `set_key` to your ID field. Create that
+table with `Database::create_keyed_table(table, true)`. Assign a UUID before saving
+or override `generate_key` to generate one. The same API accepts ULIDs and other
+string identifiers.
+
 ## Buffering and delivery
 
 Requests and jobs must run inside `Application::scope`. Commands already do so.

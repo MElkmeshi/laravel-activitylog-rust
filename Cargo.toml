@@ -17,6 +17,7 @@ spatie-laravel-contracts = { path = "framework/crates/contracts" }
 [dev-dependencies]
 spatie-laravel-standin = { path = "framework/crates/standin" }
 tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
 
 [lints.rust]
 unsafe_code = "forbid"

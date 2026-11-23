@@ -5,60 +5,48 @@ weight: 5
 
 ## The default log
 
-Without specifying a log name, activities will be logged on the default log.
+Without specifying a log name, the activities will be logged on the default log.
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-let activity = logger.activity(&mut database).log("hi")?.unwrap();
-assert_eq!(activity.log_name.as_deref(), Some("default"));
-# Ok(())
-# }
+logger.activity(&mut database).log("hi")?;
+
+let activities = logger.query(&database, &ActivityQuery::default())?;
+let last_activity = activities.last().unwrap();
+
+assert_eq!(last_activity.log_name.as_deref(), Some("default"));
 ```
 
-You can specify the name of the default log in the `default_log_name` config key.
+You can specify the name of the default log in the `default_log_name` key of the config file.
 
 ## Specifying a log
 
-Use `in_log` to specify the log on which an activity must be logged:
+You can specify the log on which an activity must be logged by passing the log name to `in_log()`:
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-let activity = logger.activity(&mut database).in_log("other-log").log("hi")?.unwrap();
-assert_eq!(activity.log_name.as_deref(), Some("other-log"));
-# Ok(())
-# }
+logger.activity(&mut database).in_log("other-log").log("hi")?;
+
+let activities = logger.query(&database, &ActivityQuery::default())?;
+assert_eq!(activities.last().unwrap().log_name.as_deref(), Some("other-log"));
 ```
 
 ## Specifying a log for each model
 
-By default, models use `default_log_name` from the config. To customize the log's name for a model, call `use_log_name` when configuring `LogOptions`:
+By default, `ActivityModel` uses `default_log_name` from the config file to write the logs. To customize the log's name for each model, call the `use_log_name()` method when configuring the `LogOptions`.
 
 ```rust
-use spatie_activitylog::LogOptions;
-
-let options = LogOptions::defaults().use_log_name("custom_log_name_for_this_model");
-# assert_eq!(options.log_name.as_deref(), Some("custom_log_name_for_this_model"));
+use spatie_activitylog::{ActivityModel, LogOptions};
+impl ActivityModel for NewsItem {
+    fn get_activitylog_options(&self) -> LogOptions {
+        LogOptions::defaults().use_log_name("custom_log_name_for_this_model")
+    }
+}
 ```
-
-Return these options from the model's `get_activitylog_options` method.
 
 ## Using a backed enum as log name
 
-Implement `From<LogName> for String` to pass your enum wherever a log name is accepted:
+Everywhere a log name is accepted, you can also pass an enum that implements `From<LogName> for String`. Its string value is what gets stored in the `log_name` column.
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, ActivityQuery, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
 enum LogName { Orders, Auth }
 
 impl From<LogName> for String {
@@ -70,37 +58,49 @@ impl From<LogName> for String {
     }
 }
 
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-let activity = logger.activity(&mut database).in_log(LogName::Orders).log("hi")?.unwrap();
-assert_eq!(activity.log_name.as_deref(), Some("orders"));
+logger.activity(&mut database).in_log(LogName::Orders).log("hi")?;
 
-let query = ActivityQuery::default().in_log([LogName::Orders, LogName::Auth]);
-# assert_eq!(logger.query(&database, &query)?.len(), 1);
-# Ok(())
-# }
+let activities = logger.query(&database, &ActivityQuery::default())?;
+assert_eq!(activities.last().unwrap().log_name.as_deref(), Some("orders"));
 ```
 
-This also works in `LogOptions::use_log_name`. The stored log name is always read back as a string. Convert it to your enum when your application needs one.
+This also works in `use_log`, `in_log` and `LogOptions::use_log_name`:
+
+```rust
+impl ActivityModel for NewsItem {
+    fn get_activitylog_options(&self) -> LogOptions {
+        LogOptions::defaults().use_log_name(LogName::Orders)
+    }
+}
+```
+
+Because `log_name` is a string column, it's always read back as a string. If you want it converted into an enum, implement `TryFrom<&str>` for your enum:
+
+```rust
+enum LogName { Orders, Auth }
+
+impl TryFrom<&str> for LogName {
+    type Error = Error;
+    fn try_from(value: &str) -> Result<Self> {
+        match value {
+            "orders" => Ok(Self::Orders),
+            "auth" => Ok(Self::Auth),
+            _ => Err(Error::Invalid(format!("unknown log name: {value}"))),
+        }
+    }
+}
+let log_name = activity.log_name.as_deref().map(LogName::try_from).transpose()?;
+```
 
 ## Retrieving activity
 
-Use `ActivityQuery::in_log` to retrieve activities from one or more logs:
+There's also an `in_log` scope you can use:
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, ActivityQuery, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
 let activities = logger.query(&database, &ActivityQuery::default().in_log(["other-log"]))?;
 let both_logs = logger.query(&database,
     &ActivityQuery::default().in_log(["default", "other-log"]))?;
-# assert!(activities.is_empty());
-# assert!(both_logs.is_empty());
-# Ok(())
-# }
+let orders = logger.query(&database, &ActivityQuery::default().in_log([LogName::Orders]))?;
+let orders_and_auth = logger.query(&database,
+    &ActivityQuery::default().in_log([LogName::Orders, LogName::Auth]))?;
 ```

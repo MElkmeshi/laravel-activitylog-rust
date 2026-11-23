@@ -3,14 +3,11 @@ title: Causer Resolver
 weight: 11
 ---
 
-The causer resolver handles resolving who caused an activity. The service provider registers it on the scoped logger, once per request.
+The `CauserResolver` callback handles resolving who caused an activity. It is registered on `ActivityLog`, a scoped binding (per request) in the container.
 
-For most use cases, use `with_causer` or `default_causer` instead of replacing the resolver:
+For most use cases, you should use `ActivityLog` instead of interacting with `CauserResolver` directly:
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ModelRef};
-# let logger = ActivityLog::default();
-# let admin = ModelRef { kind: "user".into(), id: 7.into() };
 logger.with_causer(Some(admin.clone()), || {
     // All activities here will have admin as causer.
 });
@@ -20,38 +17,57 @@ logger.default_causer(Some(admin));
 
 ## Advanced usage
 
-If you need lower-level control, register a custom resolution callback:
+If you need lower-level control, resolve `ActivityLog` from the container:
 
 ```rust
 use std::sync::Arc;
-use spatie_activitylog::{ActivityLog, Causer, ModelRef};
-# let logger = ActivityLog::default();
+use spatie_activitylog::{ActivityLog, Database, ModelRef};
+use spatie_laravel_contracts::{Runtime, resolve};
+use spatie_laravel_standin::database::SqliteDatabase;
+let logger = resolve::<ActivityLog>(app.container())?;
 
-logger.resolve_using(Arc::new(|input, _guard| {
-    match input {
-        Some(Causer::Model(model)) => Ok(Some(model.clone())),
-        _ => Ok(Some(ModelRef { kind: "user".into(), id: 1.into() })),
-    }
+logger.resolve_using(Arc::new(move |_subject, _guard| {
+    let database = SqliteDatabase::open(&path)?;
+    let user = database.find_keyed("users", &1.into())?;
+    user.map(|user| Ok(ModelRef {
+        kind: "user".into(),
+        id: serde_json::from_value(user["id"].clone())?,
+    })).transpose()
 }));
-# assert_eq!(logger.resolve_causer(None).unwrap().unwrap().id, 1.into());
 ```
 
-`default_causer` takes priority over `resolve_using` and explicit causer arguments. Use `caused_by_anonymous` on an activity to bypass all causer defaults.
+**Note:** `default_causer()` takes priority over `resolve_using()`. Use `caused_by_anonymous()` on an activity to bypass all causer defaults.
 
 ## Methods
 
 ### resolve
 
-Use `resolve_causer(input)` to resolve an optional `Causer::Model` or `Causer::Id`. With no input, it resolves the authenticated user.
+```rust
+let causer = logger.resolve_causer(None)?;
+```
 
 ### resolveUsing
 
-Use `resolve_using(callback)` to replace resolution. The callback receives the input and configured guard and returns `Result<Option<ModelRef>>`.
+```rust
+logger.resolve_using(Arc::new(|subject, _guard| {
+    Ok(match subject {
+        Some(Causer::Model(model)) => Some(model.clone()),
+        _ => None,
+    })
+}));
+```
 
 ### setCauser
 
-Use `default_causer(Some(model))` to set an override. Pass `None` to clear it.
+```rust
+logger.default_causer(Some(causer));
+logger.default_causer(None);
+```
 
 ### withCauser
 
-Use `with_causer(Some(model), callback)` to set an override for a block and restore the previous causer afterwards.
+```rust
+logger.with_causer(Some(causer), || {
+    // ...
+});
+```

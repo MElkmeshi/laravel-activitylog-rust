@@ -8,29 +8,16 @@ When logging an activity you may use placeholders that start with `:subject`, `:
 Here's an example:
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, ModelRef, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-# let article = ModelRef { kind: "article".into(), id: 3.into() };
-# let user = ModelRef { kind: "user".into(), id: 7.into() };
-let subject_attributes = serde_json::json!({"name": "article name"}).as_object().unwrap().clone();
-let causer_attributes = serde_json::json!({"name": "user name"}).as_object().unwrap().clone();
-let activity = logger.activity(&mut database)
-    .performed_on(article)
-    .caused_by(user)?
-    .subject_attributes(subject_attributes)
-    .causer_attributes(causer_attributes)
-    .with_property("application", "awesome")
-    .log("The subject name is :subject.name, the causer name is :causer.name and the app is :properties.application")?
-    .unwrap();
+logger.activity(&mut database)
+    .performed_on_model(&article)?
+    .caused_by_model(&user)?
+    .with_properties(serde_json::json!({"laravel": "awesome"}).as_object().unwrap().clone())
+    .log("The subject name is :subject.name, the causer name is :causer.name and Laravel is :properties.laravel")?;
 
-assert_eq!(activity.description,
-    "The subject name is article name, the causer name is user name and the app is awesome");
-# Ok(())
-# }
+let activities = logger.query(&database, &ActivityQuery::default())?;
+let last_activity = activities.last().unwrap();
+assert_eq!(last_activity.description,
+    "The subject name is article name, the causer name is user name and Laravel is awesome");
 ```
 
-The configured logger loads registered model attributes automatically. You only need `subject_attributes` and `causer_attributes` when supplying values yourself.
+The model methods supply the subject and causer attributes used by the placeholders.

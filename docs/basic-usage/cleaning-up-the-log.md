@@ -5,69 +5,42 @@ weight: 2
 
 After using the package for a while, you might have recorded a lot of activity. This package provides an `activitylog:clean` command to clean the log.
 
-Running this command deletes all recorded activity older than the number of days specified in the `clean_after_days` config key.
+Running this command will result in the deletion of all recorded activity that is older than the number of days specified in the `clean_after_days` key of the config file.
 
 ```rust
-# use std::sync::Arc;
-# use spatie_activitylog::{ActivityMigration, ActivitylogServiceProvider, Database, DatabaseFactory, Result};
-# use spatie_laravel_contracts::{Runtime, instance};
-# use spatie_laravel_standin::{Application, JsonConfig, database::SqliteDatabase};
-# fn main() -> Result<()> {
-# let directory = tempfile::tempdir().unwrap();
-# let path = directory.path().join("app.sqlite");
-# SqliteDatabase::open(&path)?.migrate(&[&ActivityMigration::default()])?;
-# let mut app = Application::boot(JsonConfig::default(), &[&ActivitylogServiceProvider])?;
-# instance(app.container_mut(), DatabaseFactory(Arc::new(move || Ok(Box::new(SqliteDatabase::open(&path)?)))))?;
-let output = app.run("activitylog:clean", &["--force".into()])?;
-assert_eq!(output.exit_code, 0);
-# Ok(())
-# }
+let output = app.run("activitylog:clean", &[])?;
 ```
 
-Use your application's scheduler to run the command daily. The `--force` flag is required in production to prevent accidental data loss.
+You can use your application's scheduler to run the clean up command now and then. Pass `--force` for unattended runs in production. This is to prevent accidental data loss.
 
 ## Define the log to clean
 
-If you want to clean just one log, pass it as a command argument. This filters the activity's `log_name`.
+If you want to clean just one log, you can define it as a command argument. It will filter the `log_name` attribute of the activity.
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-let deleted = logger.clean(&mut database, 365, Some("my_log_channel"))?;
-# assert_eq!(deleted, 0);
-# Ok(())
-# }
+let output = app.run("activitylog:clean", &["my_log_channel".into()])?;
 ```
-
-The command equivalent is `app.run("activitylog:clean", &["my_log_channel".into(), "--force".into()])`.
 
 ## Overwrite the days to keep per call
 
-Pass `--days=7` to keep seven days of activities for this run. You can also call `clean` directly:
+You can define the days to keep for each call as a command option. This will overwrite the config for this run.
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-let deleted = logger.clean(&mut database, 7, None)?;
-# assert_eq!(deleted, 0);
-# Ok(())
-# }
+let output = app.run("activitylog:clean", &["--days=7".into()])?;
 ```
 
 ## MySQL: rebuild index and reclaim space after clean
 
-If your database adapter uses MySQL, the table might still use more space than expected after cleaning. During maintenance, you can run:
+After cleaning, the database table might still use more space than expected. If your database adapter uses MySQL, you can run the following commands to reclaim space:
 
 ```sql
 OPTIMIZE TABLE activity_log;
 ```
 
-To update MySQL's index statistics, use `ANALYZE TABLE activity_log`. These statements are database-specific and may lock read/write access. They do not apply to SQLite.
+or
+
+```sql
+ANALYZE TABLE activity_log;
+```
+
+*These SQL operations will lock read/write access to the database. Only run them when the server is in maintenance mode.* They do not apply to SQLite.

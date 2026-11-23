@@ -5,18 +5,55 @@ The `spatie-activitylog` package provides easy to use functions to log the activ
 Here's a little demo of how you can use it:
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
 let logger = ActivityLog::default();
 logger.activity(&mut database).log("Look mum, I logged something")?;
-# Ok(())
-# }
 ```
 
-You can add a subject, a causer and custom properties to an activity. To track model changes, implement `ActivityModel` and register the model with `ActivitylogServiceProvider::observe`.
+You can retrieve all activity using `ActivityQuery`.
+
+```rust
+let activities = logger.query(&database, &ActivityQuery::default())?;
+```
+
+Here's a more advanced example:
+
+```rust
+logger.activity(&mut database)
+    .performed_on(an_eloquent_model.clone())
+    .caused_by(user.clone())?
+    .with_properties(serde_json::json!({"customProperty": "customValue"}).as_object().unwrap().clone())
+    .log("Look, I logged something")?;
+
+let activities = logger.query(&database, &ActivityQuery::default())?;
+let last_logged_activity = activities.last().unwrap();
+
+assert_eq!(last_logged_activity.subject, Some(an_eloquent_model));
+assert_eq!(last_logged_activity.causer, Some(user));
+assert_eq!(last_logged_activity.get_property("customProperty"), Some(&serde_json::json!("customValue")));
+assert_eq!(last_logged_activity.description, "Look, I logged something");
+```
+
+Here's an example on [event logging](docs/advanced-usage/logging-model-events.md).
+
+```rust
+news_item.name = "updated name".into();
+app.models::<NewsItem>(&mut database).save(&mut news_item)?;
+
+let activities = logger.query(&database, &ActivityQuery::default())?;
+let activity = activities.last().unwrap();
+
+assert_eq!(activity.description, "updated");
+assert_eq!(activity.subject.as_ref().unwrap().id, news_item.id.unwrap().into());
+```
+
+Calling `activity.attribute_changes` will return this map:
+
+```json
+{
+    "attributes": { "name": "updated name", "text": "Lorem" },
+    "old": { "name": "original name", "text": "Lorem" }
+}
+```
 
 Start with [installation](docs/installation-and-setup.md), [logging activity](docs/basic-usage/logging-activity.md) or [logging model events](docs/advanced-usage/logging-model-events.md). See the [compatibility guide](PARITY.md) for differences from the PHP API.
 

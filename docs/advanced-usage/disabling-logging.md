@@ -3,37 +3,25 @@ title: Disabling logging
 weight: 6
 ---
 
-You can disable all logging for the current request by calling `disable_logging`:
+You can disable all logging globally for the current request by calling
 
 ```rust
 use spatie_activitylog::ActivityLog;
-# let logger = ActivityLog::default();
 logger.disable_logging();
-# assert!(!logger.is_enabled());
 ```
 
 If you want to enable logging again, call `logger.enable_logging()`.
 
 ## Without logging
 
-If you want to run a block of code without any logging, use `without_logging`:
+If you want to run a block of code without any logging, you can use the `without_logging()` method.
 
 ```rust
-# use spatie_activitylog::{ActivityLog, ActivityMigration, Database, Result};
-# use spatie_laravel_standin::database::SqliteDatabase;
-# fn main() -> Result<()> {
-# let mut database = SqliteDatabase::memory()?;
-# database.migrate(&[&ActivityMigration::default()])?;
-# let logger = ActivityLog::default();
-logger.without_logging(|| -> Result<()> {
-    assert!(logger.activity(&mut database).log("not saved")?.is_none());
-    Ok(())
-})?;
-assert!(logger.is_enabled());
-# Ok(())
-# }
+logger.without_logging(|| {
+    // ...
+});
 ```
 
-Both model events and explicit logging calls are disabled inside the block. The previous state is restored afterwards, including when the block returns an error or unwinds.
+Everything that would produce an activitylog (model events, explicit calls) won't save an activity. The previous state is restored afterwards, including when the block returns an error or unwinds.
 
-To disable logging for a specific model instance instead, see [per-model disabling](logging-model-events.md#disabling-logging-on-demand).
+To disable logging for a specific model instance instead of globally, see the [per-model disabling](logging-model-events.md#disabling-logging-on-demand) section.
