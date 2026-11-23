@@ -1,0 +1,26 @@
+[package]
+name = "spatie-activitylog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Record application activities and model changes"
+license = "MIT"
+publish = false
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+spatie-laravel-contracts = { path = "framework/crates/contracts" }
+
+[dev-dependencies]
+spatie-laravel-standin = { path = "framework/crates/standin" }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+strip = true

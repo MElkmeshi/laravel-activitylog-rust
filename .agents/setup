@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+if ! command -v cc >/dev/null 2>&1; then
+    echo 'A C compiler is required to build the SQLite test adapter.' >&2
+    exit 1
+fi
+if ! command -v rustup >/dev/null 2>&1; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+        sh -s -- -y --profile minimal --default-toolchain stable
+fi
+echo 'Preparing Rust toolchain'
+rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+echo 'Fetching locked dependencies'
+cargo fetch --locked
