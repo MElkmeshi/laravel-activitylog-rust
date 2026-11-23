@@ -19,6 +19,7 @@ for source, code in re.findall(
         if line.rstrip() != "#" and not line.startswith("# ")
     )
 links = 0
+fragments = 0
 examples = 0
 for page in [root / "README.md", root / "PARITY.md", *pages]:
     text = page.read_text()
@@ -38,12 +39,19 @@ for page in [root / "README.md", root / "PARITY.md", *pages]:
             assert code == fixtures.pop(source), f"Doctest differs from page: {source}"
             examples += 1
     for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):
-        if ":" in target or target.startswith("#"):
+        if ":" in target:
             continue
-        path = target.split("#", 1)[0]
-        assert (page.parent / path).exists(), f"Broken link in {page}: {target}"
+        path, _, fragment = target.partition("#")
+        destination = (page.parent / path).resolve() if path else page
+        assert destination.exists(), f"Broken link in {page}: {target}"
+        if fragment and destination.is_relative_to(root / "docs"):
+            # The website prefixes generated heading IDs; plain fragments need aliases.
+            assert f'<a id="{fragment}"></a>' in destination.read_text(), (
+                f"Missing website fragment in {page}: {target}"
+            )
+            fragments += 1
         links += 1
     assert "laravel rust" not in text.lower(), page
 assert not fixtures, f"Doctests without source examples: {list(fixtures)}"
 assert re.search(r"^title: v1$", (root / "docs/_index.md").read_text(), re.MULTILINE)
-print(f"Checked {len(pages)} guide pages, {examples} executable examples and {links} local links")
+print(f"Checked {len(pages)} guide pages, {examples} executable examples, {links} local links and {fragments} website fragments")

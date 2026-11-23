@@ -434,6 +434,8 @@ let activities = logger.query(&database, &ActivityQuery::default()
 
 The `in_log` filter is documented in [using multiple logs](using-multiple-logs.md).
 
+<a id="disabling-logging-on-demand"></a>
+
 ## Disabling logging on demand
 
 You can disable logging for a specific model instance by returning its state from `activity_logging_enabled()`. This only affects that instance, not other models. To disable all logging globally, see [disabling logging](disabling-logging.md).

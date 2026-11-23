@@ -81,6 +81,8 @@ let migration = ActivityMigration {
 
 Register the `my_custom_connection` factory with `Connections::register`, and apply the migration to that database. Manual logging, model events, buffer flushing and cleanup will use it.
 
+<a id="database-transactions"></a>
+
 ### Database transactions
 
 Use `Database::transaction` on the subject's connection. Without buffering, activities on the same database connection as their subject are rolled back together.
