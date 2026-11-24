@@ -53,7 +53,7 @@ let activity = logger.activity(&mut database).log("some activity")?.unwrap();
 // The activity will be saved when the request scope ends.
 ```
 
-Query saved activities to get their IDs. See the [compatibility guide](https://github.com/spatie/laravel-activitylog-rust/blob/main/PARITY.md#buffering-and-delivery) for snapshot and retry behavior.
+Query saved activities to get their IDs. Hooks run once at logging time, and their output is captured in deferred snapshots. A failed flush rolls back the batch and retains pending activities for retry. Reentrant flushing and flushing inside an active transaction return errors. Keep one destination table and database per buffer within a scope.
 
 ### Works with long-running workers
 
@@ -63,4 +63,4 @@ The buffer is registered as a scoped binding, which means it is automatically re
 
 The buffer is automatically flushed after each queued job completes (or fails). Wrap each job in `Application::scope`. Activities logged within a job will be bulk inserted when that job finishes.
 
-See the [compatibility guide](https://github.com/spatie/laravel-activitylog-rust/blob/main/PARITY.md#buffering-and-delivery) for retry behavior and process-termination limits.
+Failed termination retains scoped services. Repair the connection or schema and retry termination before starting another request. Termination is not crash recovery: process aborts and machine failure can lose in-memory logs. Use a transactional outbox when delivery must survive process failure. No process-exit flush or exactly-once delivery is promised.
