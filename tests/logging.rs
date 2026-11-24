@@ -156,6 +156,39 @@ fn causer_resolution_is_lazy_and_anonymous_and_tap_are_preserved() -> Result<()>
 }
 
 #[test]
+fn replacing_subjects_and_causers_discards_the_previous_identity_attributes() -> Result<()> {
+    let mut database = database()?;
+    let logger = ActivityLog::default();
+    let activity = logger
+        .activity(&mut database)
+        .on(reference("articles", 1))
+        .subject_attributes(
+            json!({"title": "private title"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .on(reference("articles", 2))
+        .by(reference("users", 3))?
+        .causer_attributes(json!({"name": "private name"}).as_object().unwrap().clone())
+        .by(reference("users", 4))?
+        .log(":subject.id :subject.title :causer.id :causer.name")?
+        .unwrap();
+    assert_eq!(activity.description, "2 :subject.title 4 :causer.name");
+
+    let anonymous = logger
+        .activity(&mut database)
+        .by(reference("users", 3))?
+        .causer_attributes(json!({"name": "private name"}).as_object().unwrap().clone())
+        .by_anonymous()
+        .log(":causer.id :causer.name")?
+        .unwrap();
+    assert_eq!(anonymous.causer, None);
+    assert_eq!(anonymous.description, ":causer.id :causer.name");
+    Ok(())
+}
+
+#[test]
 fn scoped_overrides_restore_on_errors_panics_and_nesting() -> Result<()> {
     let mut database = database()?;
     let logger = ActivityLog::default();

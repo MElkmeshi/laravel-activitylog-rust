@@ -441,6 +441,32 @@ fn manual_logging_uses_registered_auth_and_metadata_and_accepts_unsaved_models()
         assert_eq!(entry.subject.as_ref().unwrap().kind, "article");
         assert_eq!(entry.causer.as_ref().unwrap().id, Key::Null);
         assert_eq!(entry.properties["model_hook"], true);
+        let replacement = logger
+            .activity(&mut database)
+            .performed_on_model(&model)?
+            .performed_on(ModelRef {
+                kind: "other".into(),
+                id: 2.into(),
+            })
+            .log(":subject.title")?
+            .unwrap();
+        assert_eq!(replacement.description, ":subject.title");
+        assert!(!replacement.properties.contains_key("model_hook"));
+        let overridden = logger
+            .with_causer(
+                Some(ModelRef {
+                    kind: "users".into(),
+                    id: "01J-USER".into(),
+                }),
+                || {
+                    logger
+                        .activity(&mut database)
+                        .caused_by_model(&user)?
+                        .log(":causer.name")
+                },
+            )?
+            .unwrap();
+        assert_eq!(overridden.description, "Freek");
         let entry = logger
             .activity(&mut database)
             .by("01J-USER")?

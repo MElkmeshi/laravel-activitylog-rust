@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Clear stale identity attributes and subject hooks when replacing a pending activity's subject or causer.
 - Added fluent activity logging, scoped causer resolution and ordered hooks.
 - Added automatic model observation, attribute selection and dirty tracking.
 - Added integer/string/UUID keys, unsaved models, casts, relationships and scoped auth.

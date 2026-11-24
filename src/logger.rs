@@ -471,6 +471,8 @@ pub struct PendingActivityLog<'a> {
 impl<'a> PendingActivityLog<'a> {
     pub fn performed_on(mut self, subject: ModelRef) -> Self {
         self.activity.subject = Some(subject);
+        self.subject_attributes.clear();
+        self.model_hook = None;
         self
     }
     pub fn on(self, subject: ModelRef) -> Self {
@@ -498,21 +500,27 @@ impl<'a> PendingActivityLog<'a> {
         Ok(self)
     }
     pub fn caused_by_model<M: crate::Model + 'static>(mut self, model: &M) -> Result<Self> {
-        self.causer_attributes = model.attributes()?;
+        let attributes = model.attributes()?;
         let kind = self
             .logger
             .registry
             .as_ref()
             .and_then(|registry| registry.morph_class::<M>())
             .unwrap_or_else(|| crate::Model::morph_class(model).into());
-        self.caused_by(ModelRef {
+        let reference = ModelRef {
             kind,
             id: model.key().unwrap_or(crate::Key::Null),
-        })
+        };
+        self = self.caused_by(reference.clone())?;
+        if self.activity.causer.as_ref() == Some(&reference) {
+            self.causer_attributes = attributes;
+        }
+        Ok(self)
     }
     pub fn caused_by(mut self, causer: impl Into<Causer>) -> Result<Self> {
         let causer = causer.into();
         self.activity.causer = self.logger.resolve_causer(Some(&causer))?;
+        self.causer_attributes.clear();
         if matches!(causer, Causer::Id(_))
             && let Some(registry) = &self.logger.registry
             && let Some(reference) = &mut self.activity.causer
@@ -536,6 +544,7 @@ impl<'a> PendingActivityLog<'a> {
     }
     pub fn caused_by_anonymous(mut self) -> Self {
         self.activity.causer = None;
+        self.causer_attributes.clear();
         self.causer_set = true;
         self
     }

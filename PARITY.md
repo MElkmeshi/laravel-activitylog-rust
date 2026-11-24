@@ -50,6 +50,9 @@ This targets the current source, not v4 APIs removed upstream.
   returns `Ok(None)` when disabled or suppressed. A consumed builder cannot leak
   its properties into the next activity. Runtime macros become extension traits.
 - Subject and causer fields hold `ModelRef` values rather than live ORM objects.
+  Replacing either identity clears its previous placeholder attributes. Replacing
+  a typed subject also clears that model's before-logging hook. Anonymous causers
+  do not retain attributes from a previously selected causer.
   The registry loads their attributes through `subject_from_database` and
   `causer_from_database`. Missing models return `None` without removing history.
   `include_soft_deleted_subjects` only changes subject visibility, not causers.
