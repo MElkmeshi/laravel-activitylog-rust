@@ -44,6 +44,10 @@ for page in [root / "README.md", root / "PARITY.md", *pages]:
         path, _, fragment = target.partition("#")
         destination = (page.parent / path).resolve() if path else page
         assert destination.exists(), f"Broken link in {page}: {target}"
+        if page in pages:
+            assert destination.is_relative_to(root / "docs"), (
+                f"Use a GitHub blob/main URL outside docs/: {page}: {target}"
+            )
         if fragment and destination.is_relative_to(root / "docs"):
             # The website prefixes generated heading IDs; plain fragments need aliases.
             assert f'<a id="{fragment}"></a>' in destination.read_text(), (

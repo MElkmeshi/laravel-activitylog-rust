@@ -52,7 +52,7 @@ impl ActivityModel for NewsItem {
 }
 ```
 
-Note that we start from sensible defaults, but any of them can be overridden as needed by chaining fluent methods. Review [Log Options](log-options.md) for a full list of supported options. See the [compatibility guide](../../PARITY.md#model-keys) for string and UUID keys.
+Note that we start from sensible defaults, but any of them can be overridden as needed by chaining fluent methods. Review [Log Options](log-options.md) for a full list of supported options. See the [compatibility guide](https://github.com/spatie/laravel-activitylog-rust/blob/main/PARITY.md#model-keys) for string and UUID keys.
 
 ## Basics of Logging Configuration
 

@@ -53,7 +53,7 @@ let activity = logger.activity(&mut database).log("some activity")?.unwrap();
 // The activity will be saved when the request scope ends.
 ```
 
-Query saved activities to get their IDs. See the [compatibility guide](../../PARITY.md#buffering-and-delivery) for snapshot and retry behavior.
+Query saved activities to get their IDs. See the [compatibility guide](https://github.com/spatie/laravel-activitylog-rust/blob/main/PARITY.md#buffering-and-delivery) for snapshot and retry behavior.
 
 ### Works with long-running workers
 
@@ -63,4 +63,4 @@ The buffer is registered as a scoped binding, which means it is automatically re
 
 The buffer is automatically flushed after each queued job completes (or fails). Wrap each job in `Application::scope`. Activities logged within a job will be bulk inserted when that job finishes.
 
-See the [compatibility guide](../../PARITY.md#buffering-and-delivery) for retry behavior and process-termination limits.
+See the [compatibility guide](https://github.com/spatie/laravel-activitylog-rust/blob/main/PARITY.md#buffering-and-delivery) for retry behavior and process-termination limits.
