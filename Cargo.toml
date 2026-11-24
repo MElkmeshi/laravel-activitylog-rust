@@ -5,6 +5,12 @@ edition = "2024"
 rust-version = "1.89"
 description = "Record application activities and model changes"
 license = "MIT"
+authors = ["Spatie <info@spatie.be>"]
+repository = "https://github.com/spatie/laravel-activitylog-rust"
+documentation = "https://github.com/spatie/laravel-activitylog-rust/tree/main/docs"
+readme = "README.md"
+keywords = ["spatie", "activitylog", "logging"]
+categories = ["development-tools"]
 publish = false
 
 [dependencies]

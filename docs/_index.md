@@ -1,6 +1,8 @@
 ---
 title: v1
 slogan: Log the activities of your users
+githubUrl: https://github.com/spatie/laravel-activitylog-rust
+branch: main
 ---
 
 [Introduction](introduction.md) · [Installation](installation-and-setup.md) ·
