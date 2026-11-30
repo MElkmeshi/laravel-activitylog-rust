@@ -3,21 +3,13 @@ title: Using placeholders
 weight: 4
 ---
 
-When logging an activity you may use placeholders that start with `:subject`, `:causer`, or `:properties`. These placeholders will be replaced with values from the given subject, causer, or properties.
+Descriptions can contain `:subject.title`, `:causer.name` and `:properties.ip` placeholders.
+Typed model builders supply serialized attributes. Explicit `ModelRef` identities supply
+only `id` and `type`; use `subject_attributes` or `causer_attributes` to provide more data.
 
-Here's an example:
+Dot paths support nested JSON and numeric array indexes. String and number values are
+printed directly; boolean true becomes `1`, false becomes an empty string. Missing, null
+and object values leave the token unchanged. A trailing sentence period is preserved.
 
-```rust
-logger.activity(&mut database)
-    .performed_on_model(&article)?
-    .caused_by_model(&user)?
-    .with_properties(serde_json::json!({"laravel": "awesome"}).as_object().unwrap().clone())
-    .log("The subject name is :subject.name, the causer name is :causer.name and Laravel is :properties.laravel")?;
-
-let activities = logger.query(&database, &ActivityQuery::default())?;
-let last_activity = activities.last().unwrap();
-assert_eq!(last_activity.description,
-    "The subject name is article name, the causer name is user name and Laravel is awesome");
-```
-
-The model methods supply the subject and causer attributes used by the placeholders.
+Replacing an identity clears its earlier attributes. Selecting an anonymous causer removes
+the default identity and its placeholder values. Placeholders resolve before hooks run.

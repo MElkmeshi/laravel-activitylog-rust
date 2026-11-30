@@ -3,35 +3,20 @@ title: Testing
 weight: 99
 ---
 
-Run these checks from the package directory:
+Run `./scripts/check` from the package directory. It runs formatting, strict Clippy,
+integration tests, executable Rust documentation, strict rustdoc, local link validation
+and `cargo audit --deny warnings`. Install `cargo-audit` with
+`cargo install cargo-audit --locked` first. Auditing requires RustSec database access.
 
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace --all-targets --all-features
-cargo test --locked --workspace --doc --all-features
-cargo doc --locked --workspace --no-deps --all-features
-```
+Integration tests boot real applications with temporary SQLite files, run the actual
+migrator and verify saved activities through the native ORM. There are no fake database,
+event dispatcher, container or worker implementations. The queue test selects the database
+driver explicitly, checks that dispatch left a pending job and an unchanged model, then
+runs the native worker and checks the changed model, audit record and empty queue.
 
-Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+CI runs stable checks on Linux, macOS and Windows, plus a Rust 1.99 MSRV job and an audit
+job on Linux. Run the MSRV checks locally with `cargo +1.99.0 test --locked --all-targets`
+and `cargo +1.99.0 test --locked --doc` after installing that toolchain.
 
-Run `./scripts/check` for the package-specific checks, including executable documentation examples. CI also runs the same Cargo checks from the bundled `framework/` workspace.
-
-Check the minimum supported Rust version:
-
-```sh
-rustup toolchain install 1.89.0 --profile minimal
-cargo +1.89.0 test --locked --workspace --all-targets --all-features
-cargo +1.89.0 test --locked --workspace --doc --all-features
-```
-
-Check security advisories:
-
-```sh
-cargo install cargo-audit --locked
-cargo audit
-```
-
-Also run these MSRV and audit checks from the `framework/` directory. An audit requires access to the RustSec advisory database.
-
-CI runs stable checks on Linux, macOS and Windows, and separate MSRV and audit jobs on Linux. This package and its bundled framework are unpublished; no packaging or release step runs.
+This repository is private and the crate has `publish = false`. No publishing or release
+step is configured. Do not publish these guides on a public documentation site.

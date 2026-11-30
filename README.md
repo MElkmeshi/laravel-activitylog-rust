@@ -1,105 +1,87 @@
-# Log activity inside your Laravel app
+# Record application activities and model changes
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-activitylog-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-activitylog-rust/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE.md)
+Private, unpublished package. Do not publish this crate or these integration notes.
 
-The `spatie-activitylog` package provides easy to use functions to log the activities of the users of your app. It can also automatically log model events. All activity will be stored in the `activity_log` table.
-
-## Support us
-
-[<img src="https://spatie.be/github-ad-image/laravel-activitylog.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/laravel-activitylog)
-
-We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
-
-We highly appreciate you sending us a postcard from your hometown, mentioning which of our package(s) you are using. You'll find our address on [our contact page](https://spatie.be/about-us). We publish all received postcards on [our virtual postcard wall](https://spatie.be/open-source/postcards).
+`spatie-activitylog` stores activities in SQLite through `laravel-rust = 0.1.0`.
+It uses the framework's native models, migrations, database transactions, event dispatcher
+and console commands. There is no bundled framework or database adapter.
 
 ## Installation
 
-Requires Rust 1.89 or newer. This package is not published to crates.io. Use a local path dependency:
+Requires Rust 1.99 or newer and a C compiler for SQLite. Add these dependencies:
 
 ```toml
 [dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 spatie-activitylog = { path = "../laravel-activitylog-rust" }
 ```
 
-See [installation and setup](docs/installation-and-setup.md).
+Register `ActivitylogServiceProvider` in `Application::configure().with_providers(...)`.
+Run your application's `migrate` command to create `activity_log`.
 
 ## Usage
 
-Here's a little demo of how you can use it:
+This complete example boots a real application, runs the package migration, writes an
+activity and reads it through the native ORM. Ordinary application code only needs the
+logging and query calls inside the scope.
 
 ```rust
-let logger = ActivityLog::default();
-logger.activity(&mut database).log("Look mum, I logged something")?;
+use laravel::{Application, testing::MakesConsoleRequests};
+use spatie_activitylog::{Activity, ActivityLog, ActivitylogServiceProvider};
+
+# #[tokio::main]
+# async fn main() -> laravel::Result<()> {
+let directory = tempfile::tempdir()?;
+let app = Application::configure()
+    .for_testing(directory.path())
+    .with_env("DB_CONNECTION", "sqlite")
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .with_providers(|providers| { providers.add(ActivitylogServiceProvider); })
+    .create();
+
+app.command("migrate --force --no-interaction").await.assert_successful();
+app.scope(async || -> laravel::Result<()> {
+    let logger = ActivityLog::default();
+    let id = logger.activity()
+        .in_log("security")
+        .with_property("ip", "127.0.0.1")
+        .log("Signed in")
+        .await?
+        .unwrap();
+
+    let activity = Activity::find_or_fail(id).await?;
+    assert_eq!(activity.description, "Signed in");
+    assert_eq!(activity.properties["ip"], "127.0.0.1");
+    Ok(())
+}).await?;
+# Ok(())
+# }
 ```
 
-You can retrieve all activity using `ActivityQuery`.
+Implement `ActivityModel` for a native `#[model]` and register
+`ActivitylogServiceProvider::observe::<YourModel>(events)` in `with_events` to log
+ordinary creates, updates and deletes. Select safe columns using `LogOptions::log_only`.
 
-```rust
-let activities = logger.query(&database, &ActivityQuery::default())?;
-```
+## Guides
 
-Here's a more advanced example:
-
-```rust
-logger.activity(&mut database)
-    .performed_on(an_eloquent_model.clone())
-    .caused_by(user.clone())?
-    .with_properties(serde_json::json!({"customProperty": "customValue"}).as_object().unwrap().clone())
-    .log("Look, I logged something")?;
-
-let activities = logger.query(&database, &ActivityQuery::default())?;
-let last_logged_activity = activities.last().unwrap();
-
-assert_eq!(last_logged_activity.subject, Some(an_eloquent_model));
-assert_eq!(last_logged_activity.causer, Some(user));
-assert_eq!(last_logged_activity.get_property("customProperty"), Some(&serde_json::json!("customValue")));
-assert_eq!(last_logged_activity.description, "Look, I logged something");
-```
-
-Here's an example on [event logging](docs/advanced-usage/logging-model-events.md).
-
-```rust
-news_item.name = "updated name".into();
-app.models::<NewsItem>(&mut database).save(&mut news_item)?;
-
-let activities = logger.query(&database, &ActivityQuery::default())?;
-let activity = activities.last().unwrap();
-
-assert_eq!(activity.description, "updated");
-assert_eq!(activity.subject.as_ref().unwrap().id, news_item.id.unwrap().into());
-```
-
-Calling `activity.attribute_changes` will return this map:
-
-```json
-{
-    "attributes": { "name": "updated name", "text": "Lorem" },
-    "old": { "name": "original name", "text": "Lorem" }
-}
-```
-
-Start with [installation](docs/installation-and-setup.md), [logging activity](docs/basic-usage/logging-activity.md) or [logging model events](docs/advanced-usage/logging-model-events.md). See the [compatibility guide](PARITY.md) for differences from the PHP API.
+- [Installation and transactions](docs/installation-and-setup.md)
+- [Logging activity](docs/basic-usage/logging-activity.md)
+- [Logging model events](docs/advanced-usage/logging-model-events.md)
+- [Log options](docs/advanced-usage/log-options.md)
+- [Buffering](docs/advanced-usage/buffering.md)
+- [Cleanup](docs/basic-usage/cleaning-up-the-log.md)
+- [Upgrading and integration limits](docs/upgrading.md)
 
 ## Testing
 
-Run `./scripts/check` for formatting, strict Clippy, tests, executable documentation and dependency auditing. See [all quality checks](docs/testing.md).
+Run `./scripts/check` for formatting, strict Clippy, integration tests, executable
+documentation, documentation links and dependency auditing. CI runs stable on Linux,
+macOS and Windows, plus Rust 1.99 MSRV checks.
 
-The `framework/` directory contains the integration contracts and local test runtime. Both are included as path dependencies, so a fresh clone builds without a sibling checkout. Install `cargo-audit` with `cargo install cargo-audit --locked` before running the checks.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
-
-Using an AI coding agent? Load Apollo's [rust-best-practices skill](https://github.com/apollographql/skills/tree/main/skills/rust-best-practices) when writing or reviewing code in this package.
-
-## Security Vulnerabilities
-
-Report vulnerabilities privately using the instructions in [SECURITY.md](SECURITY.md).
+Tests boot real framework applications with temporary SQLite files and run `migrate`.
+They exercise ORM lifecycle events, dirty values and JSON subkeys, integer/UUID/string
+keys, transaction/savepoint rollback, explicit buffering and retry, SQL filtering,
+custom columns, cleanup, and a real database queue job processed by `queue:work`.
 
 ## Credits
 

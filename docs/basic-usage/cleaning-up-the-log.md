@@ -3,44 +3,17 @@ title: Cleaning up the log
 weight: 2
 ---
 
-After using the package for a while, you might have recorded a lot of activity. This package provides an `activitylog:clean` command to clean the log.
+The provider registers the native console command `activitylog:clean`.
+Run it through your application binary, optionally with a log name and `--days=30`.
+Without `--days`, it uses `Config.clean_after_days` (365 by default).
 
-Running this command will result in the deletion of all recorded activity that is older than the number of days specified in the `clean_after_days` key of the config file.
+The command rejects zero, negative, nonnumeric and overflowing day counts. In production,
+it refuses deletion unless `--force` is present. It prints the number of deleted records.
 
-```rust
-let output = app.run("activitylog:clean", &[])?;
-```
+For code-driven cleanup, call `logger.clean(days, Some("security")).await?`, or pass
+`None` for all logs. This direct API validates positive days but has no production prompt;
+the caller authorizes deletion. Only records strictly older than now minus the specified
+number of 24-hour days are deleted. An activity exactly at the cutoff survives.
 
-You can use your application's scheduler to run the clean up command now and then. Pass `--force` for unattended runs in production. This is to prevent accidental data loss.
-
-## Define the log to clean
-
-If you want to clean just one log, you can define it as a command argument. It will filter the `log_name` attribute of the activity.
-
-```rust
-let output = app.run("activitylog:clean", &["my_log_channel".into()])?;
-```
-
-## Overwrite the days to keep per call
-
-You can define the days to keep for each call as a command option. This will overwrite the config for this run.
-
-```rust
-let output = app.run("activitylog:clean", &["--days=7".into()])?;
-```
-
-## MySQL: rebuild index and reclaim space after clean
-
-After cleaning, the database table might still use more space than expected. If your database adapter uses MySQL, you can run the following commands to reclaim space:
-
-```sql
-OPTIMIZE TABLE activity_log;
-```
-
-or
-
-```sql
-ANALYZE TABLE activity_log;
-```
-
-*These SQL operations will lock read/write access to the database. Only run them when the server is in maintenance mode.* They do not apply to SQLite.
+Cleanup uses the configured table and connection. A null log name is included when
+cleaning all logs, but is not selected by a named-log filter.
