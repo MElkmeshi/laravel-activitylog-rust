@@ -1,73 +1,15 @@
 ---
-title: Causer Resolver
+title: Causer identity
 weight: 11
 ---
 
-The `CauserResolver` callback handles resolving who caused an activity. It is registered on `ActivityLog`, a scoped binding (per request) in the container.
+There is no implicit authentication resolver. The framework authenticates a concrete user
+type through an actual request. Pass that model to `caused_by_model(&user)?` or supply
+`ModelRef::of(&user)`. For jobs, persist the actor's identity in the job payload and use it
+when logging. The package does not simulate authentication through a model registry.
 
-For most use cases, you should use `ActivityLog` instead of interacting with `CauserResolver` directly:
-
-```rust
-logger.with_causer(Some(admin.clone()), || {
-    // All activities here will have admin as causer.
-});
-
-logger.default_causer(Some(admin));
-```
-
-## Advanced usage
-
-If you need lower-level control, resolve `ActivityLog` from the container:
-
-```rust
-use std::sync::Arc;
-use spatie_activitylog::{ActivityLog, Database, ModelRef};
-use spatie_laravel_contracts::{Runtime, resolve};
-use spatie_laravel_standin::database::SqliteDatabase;
-let logger = resolve::<ActivityLog>(app.container())?;
-
-logger.resolve_using(Arc::new(move |_subject, _guard| {
-    let database = SqliteDatabase::open(&path)?;
-    let user = database.find_keyed("users", &1.into())?;
-    user.map(|user| Ok(ModelRef {
-        kind: "user".into(),
-        id: serde_json::from_value(user["id"].clone())?,
-    })).transpose()
-}));
-```
-
-**Note:** `default_causer()` takes priority over `resolve_using()`. Use `caused_by_anonymous()` on an activity to bypass all causer defaults.
-
-## Methods
-
-### resolve
-
-```rust
-let causer = logger.resolve_causer(None)?;
-```
-
-### resolveUsing
-
-```rust
-logger.resolve_using(Arc::new(|subject, _guard| {
-    Ok(match subject {
-        Some(Causer::Model(model)) => Some(model.clone()),
-        _ => None,
-    })
-}));
-```
-
-### setCauser
-
-```rust
-logger.default_causer(Some(causer));
-logger.default_causer(None);
-```
-
-### withCauser
-
-```rust
-logger.with_causer(Some(causer), || {
-    // ...
-});
-```
+`default_causer(Some(reference))` affects manual activities from that logger and its clones.
+`default_causer(None)` clears it. `caused_by_anonymous()` overrides a default on one builder.
+Automatic observers resolve their own transient logger; they do not inherit another
+logger's causer. Use a model hook or an explicitly registered native listener when your
+application needs request-specific attribution on model events.

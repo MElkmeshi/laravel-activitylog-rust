@@ -1,92 +1,62 @@
 ---
-title: Installation and Setup
+title: Installation and setup
 weight: 4
 ---
 
-Add the package to your application's `Cargo.toml`:
+Keep this package and its documentation private. It is unpublished and has `publish = false`.
 
-```toml
-[dependencies]
-spatie-activitylog = { path = "../laravel-activitylog-rust" }
-```
+Use Rust 1.99 or newer. Depend on `laravel-rust = "=0.1.0"` with the `database-sqlite`
+feature and this package through a local path. The framework crate's Rust import is `laravel`.
 
-Register the service provider when booting your application:
+Register the provider at application boot:
 
 ```rust
-use spatie_activitylog::ActivitylogServiceProvider;
-use spatie_laravel_standin::{Application, JsonConfig};
-let app = Application::boot(JsonConfig::default(), &[&ActivitylogServiceProvider])?;
+use laravel::Application;
+use spatie_activitylog::{ActivitylogServiceProvider, Config};
+
+let app = Application::configure()
+    .replace_env(laravel::config::Env::default())
+    .with_providers(|providers| { providers.add(ActivitylogServiceProvider); })
+    .with_config(|config, _| {
+        config.set(Config {
+            default_log_name: Some("application".into()),
+            ..Config::default()
+        });
+    })
+    .create();
+assert_eq!(app.config().section::<Config>().clean_after_days, 365);
 ```
 
-You can create the `activity_log` table by running the migrations:
+Configure the framework's `DB_CONNECTION=sqlite` and `DATABASE_URL`. Run the application's
+`migrate` command. The provider adds the package's native migration to the normal migrator,
+which records it in `migrations`. Alternatively, add `spatie_activitylog::migrations()`
+to your own migration set. Do not register it twice.
 
-```rust
-use spatie_activitylog::{ActivityMigration, Database};
-database.migrate(&[&ActivityMigration::default()])?;
-```
+`Activity` is a native ORM model over the default `activity_log` table. Properties and
+changes are JSON; timestamps use `laravel::time::Timestamp`. Polymorphic IDs are text,
+including integer IDs, UUIDs, ULIDs and string IDs such as `007`.
 
-The default migration supports integer and string model IDs, including UUIDs.
+The provider registers a transient logger. A fresh resolution starts with fresh state,
+so a previous request's causer or disabled flag cannot leak. Keep and clone one logger
+within a request when you need shared overrides. See [buffering](advanced-usage/buffering.md).
 
-Configuration lives under the `activitylog` key. This is the default configuration:
+## A different table or connection
 
-```rust
-use spatie_activitylog::{BufferConfig, Config};
-
-let config = Config {
-    enabled: true,
-    clean_after_days: 365,
-    default_log_name: Some("default".into()),
-    default_auth_driver: None,
-    include_soft_deleted_subjects: false,
-    default_except_attributes: vec![],
-    table_name: "activity_log".into(),
-    database_connection: None,
-    buffer: BufferConfig { enabled: false },
-};
-```
-
-Resolve `ActivityLog` from the container to use the configured logger. Bind `DatabaseFactory` to a closure opening your database connection so the clean command and buffer can use it:
-
-```rust
-use spatie_activitylog::{ActivitylogServiceProvider, DatabaseFactory};
-use spatie_laravel_contracts::{Runtime, instance};
-use spatie_laravel_standin::{Application, JsonConfig, database::SqliteDatabase};
-let mut app = Application::boot(JsonConfig::default(), &[&ActivitylogServiceProvider])?;
-instance(app.container_mut(), DatabaseFactory(Arc::new(move || {
-    Ok(Box::new(SqliteDatabase::open(&path)?))
-})))?;
-```
-
-Set `default_auth_driver` to select a guard, or leave it unset to use `auth.defaults.guard`. Set `auth.guards.<guard>.model` to the registered model's morph name. `Authentication::login` supplies the current user for that guard.
-
-To customize the activity's fields or persistence, see [customizing actions](advanced-usage/customizing-actions.md) and the [before logging hook](advanced-usage/before-logging-hook.md).
-
-## Custom table name or database connection
-
-If you need to use a custom table name or database connection, set them in the config and use the same table name in the migration:
-
-```rust
-use spatie_activitylog::{ActivityMigration, Config};
-
-let config = Config {
-    table_name: "my_custom_activity_log".into(),
-    database_connection: Some("my_custom_connection".into()),
-    ..Config::default()
-};
-let migration = ActivityMigration {
-    table: config.table_name.clone(),
-    ..ActivityMigration::default()
-};
-```
-
-Register the `my_custom_connection` factory with `Connections::register`, and apply the migration to that database. Manual logging, model events, buffer flushing and cleanup will use it.
+Set `Config.table_name` and `Config.database_connection` to select a table and an existing
+framework connection name. Create that schema with an application migration on the target
+database. The bundled migration always creates `activity_log` on the connection being migrated.
+The package query and cleanup methods use the configured destination; `Activity::query()`
+uses its model's default table and connection. Use the former for custom destinations.
 
 <a id="database-transactions"></a>
 
-### Database transactions
+## Database transactions
 
-Use `Database::transaction` on the subject's connection. Without buffering, activities on the same database connection as their subject are rolled back together.
+Use `laravel::db::transaction`. Immediate activity writes on the default connection join
+the transaction and its savepoints. A rollback removes both the model change and its log.
+Observers run through the native dispatcher's `listen_at_dispatch`, inside the transaction.
 
-When using a different connection or [buffering activities](advanced-usage/buffering.md), the package waits until the subject's outer transaction commits. If it rolls back, the activities are discarded. These activities have no ID until they are saved, after commit or the next buffer flush.
-
-Writes to separate databases are not atomic. If saving an activity fails after commit, the subject's changes remain saved.
+Named audit destinations wait for the source transaction's outer commit using
+`db::after_commit`. Rollbacks discard them. Different databases are not atomic: if an audit
+insert fails after commit, the model remains committed and the framework reports an
+after-commit error. Use an application outbox if you require crash-safe cross-database delivery.

@@ -9,4 +9,3 @@ cargo test --locked --doc
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
 python3 scripts/check-docs.py
 cargo audit --deny warnings
-./framework/scripts/check

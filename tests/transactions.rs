@@ -1,252 +1,194 @@
+mod common;
+
+use laravel::{db, model::create};
 use serde_json::json;
 use spatie_activitylog::*;
-use spatie_laravel_standin::database::SqliteDatabase;
-use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-fn database() -> Result<SqliteDatabase> {
-    let mut database = SqliteDatabase::memory()?;
-    database.migrate(&[&ActivityMigration::default()])?;
-    Ok(database)
-}
-fn rollback() -> Result<()> {
-    Err(Error::Backend("rollback".into()))
-}
-fn descriptions(logger: &ActivityLog, database: &dyn Database) -> Result<Vec<String>> {
-    Ok(logger
-        .query(database, &ActivityQuery::default())?
-        .into_iter()
-        .map(|activity| activity.description)
-        .collect())
+#[tokio::test]
+async fn native_model_and_manual_logs_roll_back_with_outer_transactions_and_savepoints()
+-> laravel::Result<()> {
+    let (_dir, app) = common::app().await?;
+    app.scope(async || -> laravel::Result<()> {
+        let logger = ActivityLog::default();
+        let result: laravel::Result<()> = db::transaction(async |_| {
+            create!(common::Article {
+                title: "rollback",
+                other: "",
+                secret: "",
+                meta: json!({})
+            })
+            .await?;
+            logger.activity().log("manual rollback").await?;
+            assert_eq!(Activity::query().count().await?, 2);
+            Err(laravel::Error::msg("rollback"))
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(common::Article::query().count().await?, 0);
+        assert_eq!(Activity::query().count().await?, 0);
+        db::transaction(async |_| {
+            logger.activity().log("outer").await?;
+            let nested: laravel::Result<()> = db::transaction(async |_| {
+                logger.activity().log("savepoint").await?;
+                Err(laravel::Error::msg("savepoint rollback"))
+            })
+            .await;
+            assert!(nested.is_err());
+            Ok(())
+        })
+        .await?;
+        let rows = Activity::all().await?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].description, "outer");
+        Ok(())
+    })
+    .await
 }
 
-#[test]
-fn nested_rollback_discards_descendants_and_preserves_order_in_both_modes() -> Result<()> {
-    for buffered in [false, true] {
+#[tokio::test]
+async fn buffered_logs_follow_commits_and_failed_flush_is_atomic_and_retryable()
+-> laravel::Result<()> {
+    let (_dir, app) = common::app().await?;
+    app.scope(async || -> laravel::Result<()> {
         let logger = ActivityLog::new(Config {
-            buffer: BufferConfig { enabled: buffered },
+            buffer: BufferConfig { enabled: true },
             ..Config::default()
         });
-        let mut database = database()?;
-        database.transaction(&mut |database| {
-            logger.activity(database).log("first")?;
-            database.transaction(&mut |database| {
-                logger.activity(database).log("second")?;
-                Ok(())
-            })?;
-            let failed = database.transaction(&mut |database| {
-                logger.activity(database).log("discarded")?;
-                database.transaction(&mut |database| {
-                    logger.activity(database).log("descendant")?;
-                    Ok(())
-                })?;
-                rollback()
-            });
-            assert!(failed.is_err());
-            logger.activity(database).log("third")?;
-            if buffered {
-                assert_eq!(logger.pending_count(), 0);
-            }
-            Ok(())
-        })?;
-        assert_eq!(logger.pending_count(), if buffered { 3 } else { 0 });
-        logger.flush(&mut database)?;
-        assert_eq!(
-            descriptions(&logger, &database)?,
-            ["first", "second", "third"]
-        );
-        assert!(
-            database
-                .transaction(&mut |database| {
-                    database.transaction(&mut |database| {
-                        logger.activity(database).log("outer rollback")?;
-                        Ok(())
-                    })?;
-                    rollback()
-                })
-                .is_err()
-        );
-        logger.flush(&mut database)?;
-        assert_eq!(
-            descriptions(&logger, &database)?,
-            ["first", "second", "third"]
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn cross_connection_waits_for_subject_commit_and_freezes_hook_output() -> Result<()> {
-    for buffered in [false, true] {
-        let mut subject = database()?;
-        let audit = Rc::new(RefCell::new(database()?));
-        let logger = ActivityLog::new(Config {
-            buffer: BufferConfig { enabled: buffered },
-            ..Config::default()
+        let rollback: laravel::Result<()> = db::transaction(async |_| {
+            logger.activity().log("discard").await?;
+            assert_eq!(logger.pending_count(), 0);
+            Err(laravel::Error::msg("rollback"))
         })
-        .with_clock(|| 1000);
-        logger.before_logging(Arc::new(|activity| {
-            activity
-                .properties
-                .insert("source".into(), json!("request"));
+        .await;
+        assert!(rollback.is_err());
+        assert_eq!(logger.pending_count(), 0);
+        db::transaction(async |_| {
+            logger.activity().log("committed").await?;
             Ok(())
-        }));
-        for commit in [false, true] {
-            let result = subject.transaction(&mut |subject| {
-                let audit_target = audit.clone();
-                let target_logger = logger.clone();
-                let mut snapshot = logger
-                    .activity(subject)
-                    .on(ModelRef {
-                        kind: "articles".into(),
-                        id: 12.into(),
-                    })
-                    .log_after_commit("original", move |activity| {
-                        target_logger
-                            .activity(&mut *audit_target.borrow_mut())
-                            .save_prepared(activity)
-                    })?
-                    .unwrap();
-                assert_eq!(snapshot.id, None);
-                snapshot.description = "mutated".into();
-                snapshot.properties.clear();
-                assert!(descriptions(&logger, &*audit.borrow())?.is_empty());
-                assert_eq!(logger.pending_count(), 0);
-                if commit { Ok(()) } else { rollback() }
-            });
-            assert_eq!(result.is_ok(), commit);
-        }
-        logger.flush(&mut *audit.borrow_mut())?;
-        let rows = logger.query(&*audit.borrow(), &ActivityQuery::default())?;
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].description, "original");
-        assert_eq!(rows[0].created_at, Some(1000));
-        assert_eq!(rows[0].properties["source"], "request");
-    }
-    Ok(())
-}
-
-#[test]
-fn failed_cross_database_save_cannot_undo_a_committed_subject() -> Result<()> {
-    let mut subject = database()?;
-    let logger = ActivityLog::default();
-    let result = subject.transaction(&mut |subject| {
-        logger.activity(subject).log("subject write")?;
+        })
+        .await?;
+        assert_eq!(logger.pending_count(), 1);
         logger
-            .activity(subject)
-            .log_after_commit("audit write", |_| {
-                Err(Error::Backend("audit offline".into()))
-            })?;
-        Ok(())
-    });
-    assert!(result.is_err());
-    assert_eq!(descriptions(&logger, &subject)?, ["subject write"]);
-    assert_eq!(subject.transaction_level(), 0);
-    Ok(())
-}
-
-#[test]
-fn buffer_is_atomic_retriable_and_handles_multiple_sql_parameter_chunks() -> Result<()> {
-    let logger = ActivityLog::new(Config {
-        buffer: BufferConfig { enabled: true },
-        ..Config::default()
-    });
-    let mut database = SqliteDatabase::memory()?;
-    for index in 0..230 {
-        let activity = logger
-            .activity(&mut database)
-            .with_property("index", index)
-            .log(format!("entry-{index}"))?
-            .unwrap();
-        assert_eq!(activity.id, None);
-    }
-    assert!(logger.flush(&mut database).is_err());
-    assert_eq!(logger.pending_count(), 230);
-    database.migrate(&[&ActivityMigration::default()])?;
-    assert_eq!(logger.flush(&mut database)?, 230);
-    assert_eq!(logger.flush(&mut database)?, 0);
-    let rows = logger.query(&database, &ActivityQuery::default())?;
-    assert_eq!(rows.len(), 230);
-    assert_eq!(rows[229].properties["index"], 229);
-    assert_eq!(rows[229].description, "entry-229");
-    assert!(
-        database
-            .transaction(&mut |database| {
-                logger.activity(database).log("discarded")?;
-                assert!(logger.flush(database).is_err());
-                rollback()
+            .activity()
+            .tap(|a| {
+                a.extra.insert("batch_uuid".into(), json!("batch"));
+                Ok(())
+            })?
+            .log("needs column")
+            .await?;
+        assert!(logger.flush().await.is_err());
+        assert_eq!(logger.pending_count(), 2);
+        assert_eq!(Activity::query().count().await?, 0);
+        db::default_connection()?
+            .schema()
+            .alter("activity_log", |t| {
+                t.string("batch_uuid").nullable();
             })
-            .is_err()
-    );
-    assert_eq!(logger.pending_count(), 0);
-    Ok(())
+            .await?;
+        assert_eq!(logger.flush().await?, 2);
+        assert_eq!(logger.flush().await?, 0);
+        let rows = Activity::query().order_by(Activity::id).get().await?;
+        assert_eq!(
+            rows.iter()
+                .map(|r| r.description.as_str())
+                .collect::<Vec<_>>(),
+            ["committed", "needs column"]
+        );
+        Ok(())
+    })
+    .await
 }
 
-#[test]
-fn panic_rolls_back_and_drops_commit_callbacks() -> Result<()> {
-    let mut database = database()?;
-    let logger = ActivityLog::new(Config {
-        buffer: BufferConfig { enabled: true },
-        ..Config::default()
-    });
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        database.transaction(&mut |database| {
-            logger.activity(database).log("discarded")?;
-            panic!("subject failed")
+#[tokio::test]
+async fn flushing_inside_a_transaction_waits_for_commit_and_survives_rollback()
+-> laravel::Result<()> {
+    let (_dir, app) = common::app().await?;
+    app.scope(async || -> laravel::Result<()> {
+        let logger = ActivityLog::new(Config {
+            buffer: BufferConfig { enabled: true },
+            ..Config::default()
+        });
+        logger.activity().log("pending").await?;
+        let rollback: laravel::Result<()> = db::transaction(async |_| {
+            assert_eq!(logger.flush().await?, 0);
+            Err(laravel::Error::msg("rollback"))
         })
-    }));
-    assert!(panic.is_err());
-    assert_eq!(database.transaction_level(), 0);
-    assert_eq!(logger.pending_count(), 0);
-    logger.activity(&mut database).log("survived")?;
-    logger.flush(&mut database)?;
-    assert_eq!(descriptions(&logger, &database)?, ["survived"]);
-    Ok(())
+        .await;
+        assert!(rollback.is_err());
+        assert_eq!(logger.pending_count(), 1);
+        assert_eq!(Activity::query().count().await?, 0);
+        db::transaction(async |_| {
+            logger.flush().await?;
+            Ok(())
+        })
+        .await?;
+        assert_eq!(logger.pending_count(), 0);
+        assert_eq!(Activity::query().count().await?, 1);
+        Ok(())
+    })
+    .await
 }
 
-#[test]
-fn buffer_restores_partial_writes_on_errors_and_panics_without_holding_its_lock() -> Result<()> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    struct InspectAndFail {
-        logger: ActivityLog,
-        attempt: AtomicUsize,
-    }
-    impl LogActivityAction for InspectAndFail {
-        fn save_many(
-            &self,
-            database: &mut dyn Database,
-            table: &str,
-            activities: &[Activity],
-        ) -> Result<()> {
-            assert!(self.logger.is_enabled());
-            DefaultLogAction.save_many(database, table, activities)?;
-            match self.attempt.fetch_add(1, Ordering::SeqCst) {
-                0 => Err(Error::Backend("after insert failure".into())),
-                1 => panic!("after insert panic"),
-                _ => Ok(()),
-            }
-        }
-    }
-    let mut logger = ActivityLog::new(Config {
-        buffer: BufferConfig { enabled: true },
-        ..Config::default()
-    });
-    logger.log_action = Arc::new(InspectAndFail {
-        logger: logger.clone(),
-        attempt: AtomicUsize::new(0),
-    });
-    let mut database = database()?;
-    logger.activity(&mut database).log("first")?;
-    logger.activity(&mut database).log("second")?;
-    assert!(logger.flush(&mut database).is_err());
-    assert_eq!(logger.pending_count(), 2);
-    assert!(descriptions(&logger, &database)?.is_empty());
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| logger.flush(&mut database)))
-            .is_err()
-    );
-    assert_eq!(logger.pending_count(), 2);
-    assert!(descriptions(&logger, &database)?.is_empty());
-    assert_eq!(logger.flush(&mut database)?, 2);
-    assert_eq!(descriptions(&logger, &database)?, ["first", "second"]);
-    Ok(())
+#[tokio::test]
+async fn separate_audit_database_waits_for_commit_and_buffer_flush_is_atomic() -> laravel::Result<()>
+{
+    use laravel::testing::MakesConsoleRequests;
+
+    let (_dir, app) = common::app().await?;
+    app.command("migrate --database=audit --force --no-interaction")
+        .await
+        .assert_successful();
+    app.scope(async || -> laravel::Result<()> {
+        let logger = ActivityLog::new(Config {
+            database_connection: Some("audit".into()),
+            ..Config::default()
+        });
+        let rollback: laravel::Result<()> = db::transaction(async |_| {
+            logger.activity().log("discard").await?;
+            assert!(logger.query(&ActivityQuery::default()).await?.is_empty());
+            Err(laravel::Error::msg("rollback"))
+        })
+        .await;
+        assert!(rollback.is_err());
+        assert!(logger.query(&ActivityQuery::default()).await?.is_empty());
+        db::transaction(async |_| {
+            logger.activity().log("committed").await?;
+            assert!(logger.query(&ActivityQuery::default()).await?.is_empty());
+            Ok(())
+        })
+        .await?;
+        assert_eq!(
+            logger.query(&ActivityQuery::default()).await?[0].description,
+            "committed"
+        );
+        assert_eq!(Activity::query().count().await?, 0);
+
+        let buffered = ActivityLog::new(Config {
+            database_connection: Some("audit".into()),
+            buffer: BufferConfig { enabled: true },
+            ..Config::default()
+        });
+        buffered.activity().log("first in batch").await?;
+        buffered
+            .activity()
+            .tap(|draft| {
+                draft.extra.insert("missing".into(), json!("value"));
+                Ok(())
+            })?
+            .log("bad column")
+            .await?;
+        assert!(buffered.flush().await.is_err());
+        assert_eq!(buffered.pending_count(), 2);
+        assert_eq!(logger.query(&ActivityQuery::default()).await?.len(), 1);
+        db::connection("audit")?
+            .schema()
+            .alter("activity_log", |t| {
+                t.string("missing").nullable();
+            })
+            .await?;
+        assert_eq!(buffered.flush().await?, 2);
+        assert_eq!(logger.query(&ActivityQuery::default()).await?.len(), 3);
+        Ok(())
+    })
+    .await
 }

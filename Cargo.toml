@@ -2,7 +2,7 @@
 name = "spatie-activitylog"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.99"
 description = "Record application activities and model changes"
 license = "MIT"
 authors = ["Spatie <info@spatie.be>"]
@@ -14,16 +14,17 @@ categories = ["development-tools"]
 publish = false
 
 [dependencies]
-jiff = { version = "0.2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
-spatie-laravel-contracts = { path = "framework/crates/contracts" }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+thiserror = "2"
+tokio = { version = "1", features = ["sync"] }
 
 [dev-dependencies]
-spatie-laravel-standin = { path = "framework/crates/standin" }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
 unsafe_code = "forbid"

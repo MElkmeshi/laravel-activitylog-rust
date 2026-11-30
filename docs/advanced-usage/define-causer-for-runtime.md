@@ -1,39 +1,12 @@
 ---
-title: Define causer for runtime
+title: Default causer for a logger
 weight: 4
 ---
 
-In many cases you may want to set the causer for a block of code, for example inside jobs where there's no logged-in user. The scoped `ActivityLog` provides `with_causer()` and `default_causer()` for this.
+Create one logger for the request or job. Set `logger.default_causer(Some(reference))`
+to attribute manual activities made through it, and `default_causer(None)` to clear it.
+Clones share this state. Do not share a logger across independent requests.
 
-## Scoped causer
-
-Pass a callback as the second argument to `with_causer()` to scope the causer to that block. The previous causer is automatically restored afterwards:
-
-```rust
-logger.with_causer(Some(admin.clone()), || -> Result<()> {
-    product.name = "New name".into();
-    app.models::<Product>(&mut database).save(&mut product)?;
-    // This activity will have admin as the causer.
-    Ok(())
-})?;
-
-// The previous causer is restored here.
-```
-
-This works cleanly in jobs, CLI commands, seeders, and multi-guard setups.
-
-## Global causer
-
-Without a callback, `default_causer()` sets the causer for the rest of the request:
-
-```rust
-logger.default_causer(Some(admin.clone()));
-
-product.name = "New name".into();
-app.models::<Product>(&mut database).save(&mut product)?;
-
-let activities = logger.query(&database, &ActivityQuery::default())?;
-assert_eq!(activities.last().unwrap().causer, Some(admin));
-```
-
-Call `default_causer(None)` to clear the override and return to normal authentication.
+The provider resolves a fresh logger each time, so this is not a global override of
+automatic model observers. There is no stand-in `with_causer` scope or auth guard registry.
+See [causer identity](causer-resolver.md) for request and worker integration.
