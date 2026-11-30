@@ -81,7 +81,6 @@ fn application() -> Application {
         .with_services(move |services| {
             services.instance(directory);
         })
-        .refresh_database()
         .booted(|_| async {
             db::connection("audit")?
                 .schema()
@@ -114,6 +113,9 @@ fn application() -> Application {
 async fn provider_observers_buffer_queries_and_cleanup_use_the_custom_native_model(
     app: Application,
 ) -> laravel::Result<()> {
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
     let events = laravel::event::fake().only::<laravel::model::Created<TenantActivity>>();
     let logger = app.resolve::<ModelActivityLog<TenantActivity>>().await;
     create!(common::Code {

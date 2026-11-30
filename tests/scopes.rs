@@ -1,6 +1,6 @@
 mod common;
 
-use laravel::{Application, model::create};
+use laravel::{Application, model::create, testing::MakesConsoleRequests};
 use spatie_activitylog::*;
 
 struct ModelCreated;
@@ -26,7 +26,6 @@ fn application() -> Application {
         .with_services(move |services| {
             services.instance(directory);
         })
-        .refresh_database()
         .create()
 }
 
@@ -34,6 +33,9 @@ fn application() -> Application {
 async fn native_container_override_applies_logger_hooks_to_model_observers(
     app: Application,
 ) -> laravel::Result<()> {
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
     let logger = ActivityLog::default();
     logger.before_logging(std::sync::Arc::new(|draft| {
         draft
@@ -56,8 +58,11 @@ async fn native_container_override_applies_logger_hooks_to_model_observers(
 // Ported from PHP Support/CauserResolverTest and ActivityLoggerTest.
 #[laravel::test(app = application)]
 async fn causer_scopes_cover_observers_restore_after_errors_and_resolve_lazily(
-    _app: Application,
+    app: Application,
 ) -> laravel::Result<()> {
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
     let logger = ActivityLog::default();
     logger.default_causer(Some(ModelRef::new("user", 1)));
     let pending = logger.activity();
@@ -117,8 +122,11 @@ async fn causer_scopes_cover_observers_restore_after_errors_and_resolve_lazily(
 
 #[laravel::test(app = application)]
 async fn without_logging_preserves_other_model_listeners_and_previous_disabled_state(
-    _app: Application,
+    app: Application,
 ) -> laravel::Result<()> {
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
     let logger = ActivityLog::default();
     let events = laravel::event::fake().only::<ModelCreated>();
     without_logging(async {
@@ -159,8 +167,11 @@ async fn without_logging_preserves_other_model_listeners_and_previous_disabled_s
 
 #[laravel::test(app = application)]
 async fn concurrent_scopes_do_not_share_causers_or_logging_switches(
-    _app: Application,
+    app: Application,
 ) -> laravel::Result<()> {
+    app.command("migrate --force --no-interaction")
+        .await
+        .assert_successful();
     let logger = ActivityLog::default();
     let (disabled, enabled) = tokio::join!(
         without_logging(with_causer(Some(ModelRef::new("user", 9)), async {
