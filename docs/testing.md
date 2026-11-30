@@ -10,13 +10,19 @@ and `cargo audit --deny warnings`. Install `cargo-audit` with
 
 Integration tests boot real applications with temporary SQLite files, run the actual
 migrator and verify saved activities through the native ORM. There are no fake database,
-event dispatcher, container or worker implementations. The queue test selects the database
+event dispatcher, container or worker implementations. New application tests use
+`#[laravel::test]`, `refresh_database` and native `event::fake` with selected event types.
+The queue test selects the database
 driver explicitly, checks that dispatch left a pending job and an unchanged model, then
 runs the native worker and checks the changed model, audit record and empty queue.
+
+The custom activity model test covers a named database connection, tenant column, native
+model events, buffering, typed queries and cleanup. Scoped-actor tests cover nested anonymous
+overrides, errors, concurrent futures, lazy resolution, and independent model listeners.
 
 CI runs stable checks on Linux, macOS and Windows, plus a Rust 1.99 MSRV job and an audit
 job on Linux. Run the MSRV checks locally with `cargo +1.99.0 test --locked --all-targets`
 and `cargo +1.99.0 test --locked --doc` after installing that toolchain.
 
-This repository is private and the crate has `publish = false`. No publishing or release
-step is configured. Do not publish these guides on a public documentation site.
+The crate has `publish = false`. No publishing or release step is configured.
+Git authentication through `SPATIE_GITHUB_TOKEN` is optional for public dependencies.

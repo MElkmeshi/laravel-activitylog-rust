@@ -3,20 +3,20 @@ title: Installation and setup
 weight: 4
 ---
 
-Keep this package and its documentation private. It is unpublished and has `publish = false`.
+Install this package from its Git repository. It has `publish = false` and is not on crates.io.
 
 Use Rust 1.99 or newer. Depend on `laravel-rust = "=0.1.0"` with the `database-sqlite`
-feature and this package through a local path. The framework crate's Rust import is `laravel`.
+feature and this package through Git or a local path. The framework crate's Rust import is `laravel`.
 
 Register the provider at application boot:
 
 ```rust
 use laravel::Application;
-use spatie_activitylog::{ActivitylogServiceProvider, Config};
+use spatie_activitylog::{service_provider, Config};
 
 let app = Application::configure()
     .replace_env(laravel::config::Env::default())
-    .with_providers(|providers| { providers.add(ActivitylogServiceProvider); })
+    .with_providers(|providers| { providers.add(service_provider()); })
     .with_config(|config, _| {
         config.set(Config {
             default_log_name: Some("application".into()),
@@ -26,6 +26,15 @@ let app = Application::configure()
     .create();
 assert_eq!(app.config().section::<Config>().clean_after_days, 365);
 ```
+
+The Cargo package is `spatie-laravel-activitylog`; Rust imports remain `spatie_activitylog`.
+The provider uses `spatie-laravel-package-tools`, pinned to its reviewed Git revision.
+CI uses `SPATIE_GITHUB_TOKEN` for Git authentication when set. Public dependencies do not require it.
+
+`ACTIVITYLOG_ENABLED` defaults to true. `ACTIVITYLOG_BUFFER_ENABLED` defaults to false.
+Invalid environment values fail native environment validation. Global buffering is rejected
+at boot because transient observers cannot own a shared flush lifecycle. Use an explicit
+buffer for manual logging. Application `with_config` sections override environment defaults.
 
 Configure the framework's `DB_CONNECTION=sqlite` and `DATABASE_URL`. Run the application's
 `migrate` command. The provider adds the package's native migration to the normal migrator,
@@ -38,7 +47,8 @@ including integer IDs, UUIDs, ULIDs and string IDs such as `007`.
 
 The provider registers a transient logger. A fresh resolution starts with fresh state,
 so a previous request's causer or disabled flag cannot leak. Keep and clone one logger
-within a request when you need shared overrides. See [buffering](advanced-usage/buffering.md).
+within a request when you need shared overrides. To include automatic observers, use
+`with_causer(actor, future)` or `without_logging(future)`. See [buffering](advanced-usage/buffering.md).
 
 ## A different table or connection
 

@@ -1,15 +1,24 @@
 #![doc = include_str!("../README.md")]
 
 mod activity;
+mod cleanup;
+mod config;
 mod logger;
 mod model;
 mod provider;
+mod scope;
+
+pub use scope::{with_causer, without_logging};
 
 pub use activity::{Activity, ActivityDraft, ActivityQuery, ModelRef, migrations};
+pub use cleanup::CleanActivityLog;
+pub use config::{BufferConfig, Config};
 pub use laravel::model::Model;
-pub use logger::{ActivityLog, BeforeLogging, BufferConfig, Config, PendingActivityLog};
+pub use logger::{
+    ActivityLog, ActivityRecord, BeforeLogging, ModelActivityLog, PendingActivityLog,
+};
 pub use model::{ActivityModel, LogOptions, ModelSnapshot};
-pub use provider::{ActivitylogServiceProvider, clean_activitylog};
+pub use provider::{observe, observe_with_model, service_provider, service_provider_with_model};
 
 /// JSON attributes selected for an activity.
 pub type Attributes = serde_json::Map<String, serde_json::Value>;

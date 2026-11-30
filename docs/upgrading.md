@@ -3,37 +3,23 @@ title: Upgrading
 weight: 7
 ---
 
-This is a breaking integration change. Replace dependencies on `spatie-laravel-contracts`
-and `spatie-laravel-standin` with `laravel-rust = 0.1.0`. The bundled `framework/` directory
-has been removed. Requires Rust 1.99 or newer.
-
-- Use native `#[laravel::model::model]` models and framework migrations.
-- Register the native service provider and model listeners at application boot.
-- Logging, queries, cleanup and flushing are async and use the application's database.
-  Do not pass a database adapter to these methods.
-- `Activity` is a real ORM model. Its polymorphic type/ID fields are flat, IDs are text,
-  JSON fields are `serde_json::Value`, and timestamps are native `Timestamp` values.
-- Use explicit safe column selection. Native typed fill structures have no runtime
-  fillable/guarded metadata. Those selection helpers have been removed.
-- The framework has no soft deletes or retrieved/restored model events. Their stand-in
-  equivalents and dynamic model/relationship registry have been removed, not recreated.
-- Authentication needs an actual request and a concrete user model. Pass the authenticated
-  model to `caused_by_model` or use an explicit `ModelRef`; there is no implicit auth resolver.
-  The transient observer logger does not inherit overrides set on a separately resolved logger.
-- Logger defaults, switches and hooks belong to an owned logger and its clones. The provider
-  uses transient services, not a global singleton or simulated request container.
-- There are no framework scoped bindings or termination hooks. Globally enabling buffering
-  is rejected. Explicit buffers must be owned and flushed by the request/job. See
-  [buffering](advanced-usage/buffering.md).
-- Custom persistence/cleanup action traits have been removed. Use native database APIs,
-  model hooks and logger hooks. Configure table/connection names for a different destination.
-
-The SQLite driver's cached `SELECT *` metadata can panic after a live `ALTER TABLE` adds a
-column. Package queries select the activity model's explicit columns to avoid this. When
-running application queries across schema changes, select explicit columns or reconnect
-before reusing prepared queries. This is a driver limitation, not a simulated database layer.
+- Change the Cargo dependency to `spatie-laravel-activitylog` and update its Git revision.
+  Rust imports remain `spatie_activitylog`. Regenerate your lockfile.
+- Register `service_provider()` instead of the former provider unit type. Model observers
+  are now registered through `observe::<Model>(events)` in `with_events`.
+- To select an application activity model, use `service_provider_with_model::<Audit>()`,
+  resolve `ModelActivityLog<Audit>`, and register `observe_with_model::<Subject, Audit>`.
+  See [custom activity models](advanced-usage/customizing-actions.md).
+- The Rust command type is now `CleanActivityLog<Audit>` (the standard `Activity` model
+  is the default type). The provider registers it automatically. Custom models can
+  override `ActivityRecord::clean_activities` for retention rules.
+- Defaults read `ACTIVITYLOG_ENABLED` and `ACTIVITYLOG_BUFFER_ENABLED`. Application typed
+  config runs afterward. Keep automatic buffering disabled; explicit buffers require `flush`.
+- Default actors now resolve when `log` executes or before `tap`. Explicit builder actors
+  and changes made in `tap` remain authoritative. Use `with_causer` for actor overrides
+  spanning automatic model events, and `without_logging` to suppress those events' logs.
+- CI uses `SPATIE_GITHUB_TOKEN` only when set; public Git dependencies work without it.
+  The crate remains unpublished on crates.io.
 
 Back up existing tables before importing data. Do not run the create-table migration over
-an existing table. Review nullable JSON, timestamp formats, custom columns and morph names,
-then verify representative rows. Only SQLite has integration coverage; other engines are
-not claimed to work without testing their migrations and query behavior.
+an existing table. Custom schemas and model destinations remain application-owned.

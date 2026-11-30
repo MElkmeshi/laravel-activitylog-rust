@@ -8,7 +8,7 @@ weight: 2
 - [Define causer for runtime](define-causer-for-runtime.md)
 - [Using multiple logs](using-multiple-logs.md)
 - [Disabling logging](disabling-logging.md)
-- [Customizing actions](customizing-actions.md)
+- [Custom activity models](customizing-actions.md)
 - [Before logging hook](before-logging-hook.md)
 - [Buffering activities](buffering.md)
 - [Log Options](log-options.md)

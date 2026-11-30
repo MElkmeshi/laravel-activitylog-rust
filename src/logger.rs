@@ -1,43 +1,53 @@
 use crate::{
-    Activity, ActivityDraft, ActivityModel, ActivityQuery, Attributes, Error, Model, ModelRef,
-    Result, activity::get_path,
+    Activity, ActivityDraft, ActivityModel, ActivityQuery, Attributes, Config, Error, Model,
+    ModelRef, Result, activity::get_path,
 };
 use laravel::{db, time::Timestamp};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::{
+    marker::PhantomData,
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
+};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BufferConfig {
-    pub enabled: bool,
-}
+/// Logger for the package's standard activity model.
+pub type ActivityLog = ModelActivityLog<Activity>;
 
-/// Database options use the application's real connection names.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Config {
-    pub enabled: bool,
-    pub clean_after_days: u32,
-    pub default_log_name: Option<String>,
-    pub default_except_attributes: Vec<String>,
-    pub table_name: String,
-    pub database_connection: Option<String>,
-    pub buffer: BufferConfig,
-}
+/// A native activity model. Override insertion to use custom columns, casts or model hooks.
+pub trait ActivityRecord: Model<Key = i64> {
+    fn insert_activity(
+        config: &Config,
+        activity: &ActivityDraft,
+    ) -> impl std::future::Future<Output = Result<i64>> + Send;
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            clean_after_days: 365,
-            default_log_name: Some("default".into()),
-            default_except_attributes: Vec::new(),
-            table_name: "activity_log".into(),
-            database_connection: None,
-            buffer: BufferConfig::default(),
+    /// Override to apply an application retention policy to both the API and console command.
+    fn clean_activities(
+        config: &Config,
+        cutoff: Timestamp,
+        log: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<u64>> + Send {
+        async move {
+            let mut query = db::table(config.table_name.clone());
+            if let Some(connection) = &config.database_connection {
+                query = query.connection(connection.clone());
+            }
+            query = query.filter(db::col("created_at").lt(cutoff));
+            if let Some(log) = log {
+                query = query.filter(db::col("log_name").eq(log.to_owned()));
+            }
+            Ok(query.delete().await?)
         }
+    }
+}
+
+impl ActivityRecord for Activity {
+    async fn insert_activity(config: &Config, activity: &ActivityDraft) -> Result<i64> {
+        let mut query = db::table(config.table_name.clone());
+        if let Some(connection) = &config.database_connection {
+            query = query.connection(connection.clone());
+        }
+        Ok(query.insert_get_id(activity.values()?, "id").await?)
     }
 }
 
@@ -52,10 +62,11 @@ struct State {
 
 /// Construct per request/job. Clones share overrides and an optional explicit-flush buffer.
 #[derive(Clone)]
-pub struct ActivityLog {
+pub struct ModelActivityLog<M: ActivityRecord> {
     pub config: Config,
     state: Arc<Mutex<State>>,
     flush_lock: Arc<tokio::sync::Mutex<()>>,
+    model: PhantomData<M>,
 }
 
 impl Default for ActivityLog {
@@ -64,7 +75,18 @@ impl Default for ActivityLog {
     }
 }
 
-impl ActivityLog {
+impl<M: ActivityRecord> ModelActivityLog<M> {
+    /// Use this native model's table and connection unless application config overrides them.
+    pub fn for_model(mut config: Config) -> Self {
+        if config.table_name == Config::default().table_name {
+            config.table_name = M::META.table.into();
+        }
+        if config.database_connection.is_none() {
+            config.database_connection = M::META.connection.map(str::to_owned);
+        }
+        Self::new(config)
+    }
+
     pub fn new(config: Config) -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
@@ -75,6 +97,7 @@ impl ActivityLog {
             })),
             config,
             flush_lock: Arc::new(tokio::sync::Mutex::new(())),
+            model: PhantomData,
         }
     }
     fn state(&self) -> MutexGuard<'_, State> {
@@ -102,7 +125,7 @@ impl ActivityLog {
         self.state().enabled = false;
     }
     pub fn is_enabled(&self) -> bool {
-        self.state().enabled
+        self.state().enabled && crate::scope::enabled()
     }
     pub fn default_causer(&self, causer: Option<ModelRef>) {
         self.state().causer = causer;
@@ -120,7 +143,7 @@ impl ActivityLog {
         self.pending_count() != 0
     }
 
-    pub fn activity(&self) -> PendingActivityLog<'_> {
+    pub fn activity(&self) -> PendingActivityLog<'_, M> {
         let now = laravel::now().timestamp();
         PendingActivityLog {
             logger: self,
@@ -138,9 +161,10 @@ impl ActivityLog {
             },
             subject_attributes: Attributes::new(),
             causer_attributes: Attributes::new(),
+            causer_explicit: false,
         }
     }
-    pub async fn query(&self, query: &ActivityQuery) -> Result<Vec<Activity>> {
+    pub async fn query(&self, query: &ActivityQuery) -> Result<Vec<M>> {
         query.get(self.table()).await
     }
 
@@ -154,15 +178,11 @@ impl ActivityLog {
                 i64::from(days) * 86400,
             ))
             .map_err(|e| Error::Invalid(e.to_string()))?;
-        let mut query = self.table().filter(db::col("created_at").lt(cutoff));
-        if let Some(log) = log {
-            query = query.filter(db::col("log_name").eq(log.to_owned()));
-        }
-        Ok(query.delete().await?)
+        M::clean_activities(&self.config, cutoff.timestamp(), log).await
     }
 
     async fn insert(&self, activity: &ActivityDraft) -> Result<i64> {
-        Ok(self.table().insert_get_id(activity.values()?, "id").await?)
+        M::insert_activity(&self.config, activity).await
     }
 
     async fn save(&self, activity: ActivityDraft) -> Result<Option<i64>> {
@@ -226,9 +246,9 @@ impl ActivityLog {
     }
 
     /// Log a native model event. Ordinary users register observers instead of calling this.
-    pub async fn record_event<M: ActivityModel>(
+    pub async fn record_event<N: ActivityModel>(
         &self,
-        model: &M,
+        model: &N,
         event: &str,
         old: Option<&crate::ModelSnapshot>,
     ) -> Result<Option<i64>> {
@@ -289,14 +309,15 @@ impl ActivityLog {
 }
 
 /// A fluent log operation. `log().await` returns the inserted ID, or None when disabled/deferred.
-pub struct PendingActivityLog<'a> {
-    logger: &'a ActivityLog,
+pub struct PendingActivityLog<'a, M: ActivityRecord = Activity> {
+    logger: &'a ModelActivityLog<M>,
     activity: ActivityDraft,
     subject_attributes: Attributes,
     causer_attributes: Attributes,
+    causer_explicit: bool,
 }
 
-impl PendingActivityLog<'_> {
+impl<M: ActivityRecord> PendingActivityLog<'_, M> {
     pub fn performed_on(mut self, subject: ModelRef) -> Self {
         self.activity.subject = Some(subject);
         self.subject_attributes.clear();
@@ -305,26 +326,28 @@ impl PendingActivityLog<'_> {
     pub fn on(self, subject: ModelRef) -> Self {
         self.performed_on(subject)
     }
-    pub fn performed_on_model<M: Model + Serialize>(self, model: &M) -> Result<Self> {
+    pub fn performed_on_model<N: Model + Serialize>(self, model: &N) -> Result<Self> {
         Ok(self
             .performed_on(ModelRef::of(model))
             .subject_attributes(serialized(model)?))
     }
     pub fn caused_by(mut self, causer: ModelRef) -> Self {
         self.activity.causer = Some(causer);
+        self.causer_explicit = true;
         self.causer_attributes.clear();
         self
     }
     pub fn by(self, causer: ModelRef) -> Self {
         self.caused_by(causer)
     }
-    pub fn caused_by_model<M: Model + Serialize>(self, model: &M) -> Result<Self> {
+    pub fn caused_by_model<N: Model + Serialize>(self, model: &N) -> Result<Self> {
         Ok(self
             .caused_by(ModelRef::of(model))
             .causer_attributes(serialized(model)?))
     }
     pub fn caused_by_anonymous(mut self) -> Self {
         self.activity.causer = None;
+        self.causer_explicit = true;
         self.causer_attributes.clear();
         self
     }
@@ -367,8 +390,17 @@ impl PendingActivityLog<'_> {
         if condition { callback(self) } else { self }
     }
     pub fn tap(mut self, callback: impl FnOnce(&mut ActivityDraft) -> Result<()>) -> Result<Self> {
+        self.resolve_causer();
+        self.causer_explicit = true;
         callback(&mut self.activity)?;
         Ok(self)
+    }
+
+    fn resolve_causer(&mut self) {
+        if !self.causer_explicit {
+            self.activity.causer =
+                crate::scope::causer().unwrap_or_else(|| self.logger.state().causer.clone());
+        }
     }
 
     pub async fn log(self, description: impl AsRef<str>) -> Result<Option<i64>> {
@@ -383,6 +415,7 @@ impl PendingActivityLog<'_> {
         if !self.logger.is_enabled() {
             return Ok(None);
         }
+        self.resolve_causer();
         for (reference, attributes) in [
             (&self.activity.subject, &mut self.subject_attributes),
             (&self.activity.causer, &mut self.causer_attributes),
