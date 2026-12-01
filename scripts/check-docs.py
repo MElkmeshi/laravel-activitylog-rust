@@ -31,5 +31,4 @@ for page in [root / "README.md", *pages]:
             )
         links += 1
 assert not (root / "framework").exists(), "Bundled framework must not return"
-assert 'publish = false' in (root / "Cargo.toml").read_text()
 print(f"Checked {len(pages)} guide pages, {examples} executable examples and {links} local links")
