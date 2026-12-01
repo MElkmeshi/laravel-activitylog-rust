@@ -3,18 +3,19 @@ title: Installation and setup
 weight: 4
 ---
 
-Install version 0.2.0 from crates.io:
+Install version 0.1.1 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-activitylog = "0.2.0"
+spatie-laravel-activitylog = "0.1.1"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
 Use Rust 1.99 or newer. The package enables Laravel's backend-neutral `database` feature,
 not a database driver. Select `database-sqlite`, `database-mysql` or `database-postgres`
-on the application's Laravel dependency. When upgrading from 0.1, explicitly enable the
+on the application's Laravel dependency. When upgrading from 0.1.0 to 0.1.1, explicitly enable the
 driver your application uses. SQLite is enabled only for this package's own tests.
+This patch release changes default features; review your driver selection before updating.
 The framework crate's Rust import is `laravel`.
 
 Register the provider at application boot:

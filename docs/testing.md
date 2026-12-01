@@ -35,5 +35,5 @@ CI runs stable checks on Linux, macOS and Windows, plus a Rust 1.99 MSRV job and
 job on Linux. Run the MSRV checks locally with `cargo +1.99.0 test --locked --all-targets`
 and `cargo +1.99.0 test --locked --doc` after installing that toolchain.
 
-Version 0.1.0 is published on crates.io. Run `cargo package --locked --features laravel/database-sqlite` to verify a local archive without publishing it.
+The current package line is 0.1.1. Run `cargo package --locked --features laravel/database-sqlite` to verify a local archive without publishing it.
 Git authentication through `SPATIE_GITHUB_TOKEN` is optional for public dependencies.

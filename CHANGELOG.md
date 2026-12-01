@@ -1,11 +1,16 @@
 # Changelog
 
-## 0.2.0
+## 0.1.1
 
-- Stop enabling SQLite for consuming applications. Select a database driver on the application's Laravel dependency when upgrading from 0.1.
+- Stop enabling SQLite for consuming applications. Select a database driver on the application's Laravel dependency when upgrading from 0.1.0, despite the patch version.
 - Rebuild bundled migrations when files in `database/migrations` change, including additions and renames.
 - Check driver-neutral, PostgreSQL-only and MySQL-only consumers in CI. Keep transactional observers and custom activity models unchanged.
 - Link Cargo documentation to the guides on spatie.be.
+
+## 0.2.0
+
+Published before the patch-only release policy. Contains the same feature-isolation and
+migration-rebuild changes now available on the 0.1.1 line. The existing release remains published.
 
 ## Unreleased
 

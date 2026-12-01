@@ -3,6 +3,18 @@ title: Upgrading
 weight: 7
 ---
 
+## From 0.1.0 to 0.1.1
+
+Select `database-sqlite`, `database-mysql` or `database-postgres` on your application's
+Laravel dependency. This patch release no longer enables SQLite transitively.
+Transactional observers, authentication and custom activity models are unchanged.
+
+Version 0.2.0 was published before the patch-only policy and contains the same fixes.
+Applications staying on the 0.1 line should select `spatie-laravel-activitylog = "0.1.1"`.
+No data migration is required between these releases.
+
+## From an earlier checkout
+
 - Register hooks with `logger.before_logging(|draft| { ...; Ok(()) })` instead of
   wrapping callbacks in `Arc`. The `BeforeLogging` type is now internal.
 - Read logger settings with `logger.config()`. Configure a logger at construction;
@@ -29,7 +41,7 @@ weight: 7
   and changes made in `tap` remain authoritative. Use `with_causer` for actor overrides
   spanning automatic model events, and `without_logging` to suppress those events' logs.
 - CI uses `SPATIE_GITHUB_TOKEN` only when set; public Git dependencies work without it.
-  The crate is available as version 0.1.0 on crates.io.
+  The current crate line is 0.1.1 on crates.io.
 
 Back up existing tables before importing data. Do not run the create-table migration over
 an existing table. Custom schemas and model destinations remain application-owned.
