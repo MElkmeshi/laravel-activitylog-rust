@@ -29,7 +29,7 @@ weight: 7
   and changes made in `tap` remain authoritative. Use `with_causer` for actor overrides
   spanning automatic model events, and `without_logging` to suppress those events' logs.
 - CI uses `SPATIE_GITHUB_TOKEN` only when set; public Git dependencies work without it.
-  The crate remains unpublished on crates.io.
+  The crate is available as version 0.1.0 on crates.io.
 
 Back up existing tables before importing data. Do not run the create-table migration over
 an existing table. Custom schemas and model destinations remain application-owned.

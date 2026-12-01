@@ -3,10 +3,15 @@ title: Installation and setup
 weight: 4
 ---
 
-Install this package from its Git repository. It has `publish = false` and is not on crates.io.
+Install version 0.1.0 from crates.io:
+
+```toml
+[dependencies]
+spatie-laravel-activitylog = "0.1.0"
+```
 
 Use Rust 1.99 or newer. Depend on `laravel-rust = "=0.1.0"` with the `database-sqlite`
-feature and this package through Git or a local path. The framework crate's Rust import is `laravel`.
+feature. The framework crate's Rust import is `laravel`.
 
 Register the provider at application boot:
 
@@ -28,7 +33,7 @@ assert_eq!(app.config().section::<Config>().clean_after_days, 365);
 ```
 
 The Cargo package is `spatie-laravel-activitylog`; Rust imports remain `spatie_activitylog`.
-The provider uses `spatie-laravel-package-tools`, pinned to its reviewed Git revision.
+The provider uses `spatie-laravel-package-tools` 0.1.0 from crates.io.
 CI uses `SPATIE_GITHUB_TOKEN` for Git authentication when set. Public dependencies do not require it.
 
 `ACTIVITYLOG_ENABLED` defaults to true. `ACTIVITYLOG_BUFFER_ENABLED` defaults to false.

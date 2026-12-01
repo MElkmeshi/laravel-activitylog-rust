@@ -12,4 +12,4 @@ Start with [installation](installation-and-setup.md),
 [logging model events](advanced-usage/logging-model-events.md).
 Read [upgrading](upgrading.md) when updating the dependency or provider registration.
 
-Install the package from Git; it is not published to crates.io.
+Install [`spatie-laravel-activitylog` 0.1.0 from crates.io](https://crates.io/crates/spatie-laravel-activitylog).
