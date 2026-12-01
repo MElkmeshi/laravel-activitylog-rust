@@ -3,15 +3,19 @@ title: Installation and setup
 weight: 4
 ---
 
-Install version 0.1.0 from crates.io:
+Install version 0.2.0 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-activitylog = "0.1.0"
+spatie-laravel-activitylog = "0.2.0"
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
-Use Rust 1.99 or newer. Depend on `laravel-rust = "=0.1.0"` with the `database-sqlite`
-feature. The framework crate's Rust import is `laravel`.
+Use Rust 1.99 or newer. The package enables Laravel's backend-neutral `database` feature,
+not a database driver. Select `database-sqlite`, `database-mysql` or `database-postgres`
+on the application's Laravel dependency. When upgrading from 0.1, explicitly enable the
+driver your application uses. SQLite is enabled only for this package's own tests.
+The framework crate's Rust import is `laravel`.
 
 Register the provider at application boot:
 
@@ -45,6 +49,10 @@ Configure the framework's `DB_CONNECTION=sqlite` and `DATABASE_URL`. Run the app
 `migrate` command. The provider adds the package's native migration to the normal migrator,
 which records it in `migrations`. Alternatively, add `spatie_activitylog::migrations()`
 to your own migration set. Do not register it twice.
+
+The package's `build.rs` watches `database/migrations`, so adding or renaming a bundled
+migration triggers recompilation. Application-owned migration directories need their
+own Cargo directory watch, as described in Laravel's package development guide.
 
 `Activity` is a native ORM model over the default `activity_log` table. Properties and
 changes are JSON; timestamps use `laravel::time::Timestamp`. Polymorphic IDs are text,

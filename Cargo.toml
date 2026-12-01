@@ -1,13 +1,13 @@
 [package]
 name = "spatie-laravel-activitylog"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Record application activities and model changes"
 license = "MIT"
 authors = ["Spatie <info@spatie.be>"]
 repository = "https://github.com/spatie/laravel-activitylog-rust"
-documentation = "https://github.com/spatie/laravel-activitylog-rust/tree/main/docs"
+documentation = "https://spatie.be/docs/laravel-activitylog-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie", "activitylog", "logging"]
 categories = ["development-tools"]
@@ -15,16 +15,20 @@ categories = ["development-tools"]
 [lib]
 name = "spatie_activitylog"
 
+[package.metadata.docs.rs]
+features = ["laravel/database-sqlite"]
+
 [dependencies]
 spatie-laravel-package-tools = { version = "0.1.0", features = ["database"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
 thiserror = "2"
 tokio = { version = "1", features = ["sync"] }
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

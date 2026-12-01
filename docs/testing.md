@@ -8,6 +8,14 @@ integration tests, executable Rust documentation, strict rustdoc, local link val
 and `cargo audit --deny warnings`. Install `cargo-audit` with
 `cargo install cargo-audit --locked` first. Auditing requires RustSec database access.
 
+Run `python3 scripts/check-features.py` to inspect a driver-neutral dependency graph and
+compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive SQLite and UI features without unifying
+the package's dev-dependencies. MySQL/PostgreSQL runtime behavior is not tested here.
+The normal suite continues to execute on test-only SQLite.
+Laravel 0.1.0 requires at least one database driver to compile database support.
+Rustdoc, docs.rs and archive verification explicitly select SQLite because these builds
+do not use dev-dependencies. This does not enable a driver for consuming applications.
+
 Integration tests boot real applications with temporary SQLite files, run the actual
 migrator and verify saved activities through the native ORM. There are no fake database,
 event dispatcher, container or worker implementations. New application tests use
@@ -27,5 +35,5 @@ CI runs stable checks on Linux, macOS and Windows, plus a Rust 1.99 MSRV job and
 job on Linux. Run the MSRV checks locally with `cargo +1.99.0 test --locked --all-targets`
 and `cargo +1.99.0 test --locked --doc` after installing that toolchain.
 
-Version 0.1.0 is published on crates.io. Run `cargo package --locked` to verify a local archive without publishing it.
+Version 0.1.0 is published on crates.io. Run `cargo package --locked --features laravel/database-sqlite` to verify a local archive without publishing it.
 Git authentication through `SPATIE_GITHUB_TOKEN` is optional for public dependencies.

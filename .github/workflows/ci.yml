@@ -45,7 +45,10 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-targets --all-features
       - run: cargo test --locked --workspace --doc --all-features
-      - run: cargo doc --locked --workspace --no-deps --all-features
+      - run: cargo doc --locked --workspace --no-deps --all-features --features laravel/database-sqlite
+      - name: Check isolated consumer features
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-features.py
       - name: Check documentation links and example coverage
         if: runner.os == 'Linux'
         run: python3 scripts/check-docs.py

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Stop enabling SQLite for consuming applications. Select a database driver on the application's Laravel dependency when upgrading from 0.1.
+- Rebuild bundled migrations when files in `database/migrations` change, including additions and renames.
+- Check driver-neutral, PostgreSQL-only and MySQL-only consumers in CI. Keep transactional observers and custom activity models unchanged.
+- Link Cargo documentation to the guides on spatie.be.
+
 ## Unreleased
 
 - Accept closures directly in `before_logging`; keep callback storage internal.
