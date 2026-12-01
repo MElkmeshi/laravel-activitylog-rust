@@ -3078,17 +3078,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-activitylog"
+name = "spatie-laravel-activitylog"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
  "regex",
  "serde",
  "serde_json",
+ "spatie-laravel-package-tools",
  "tempfile",
  "thiserror",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f5a00d0986f79b9270a9269739f67baa942b23e1#f5a00d0986f79b9270a9269739f67baa942b23e1"
+dependencies = [
+ "laravel-rust",
 ]
 
 [[package]]

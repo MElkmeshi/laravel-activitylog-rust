@@ -70,6 +70,10 @@ pub async fn app() -> laravel::Result<(tempfile::TempDir, Application)> {
     app_env("local").await
 }
 
+pub fn test_migrations() -> db::Migrations {
+    db::migrations!("tests/migrations")
+}
+
 pub async fn app_env(environment: &str) -> laravel::Result<(tempfile::TempDir, Application)> {
     let directory = tempfile::tempdir()?;
     let audit_url = format!(
@@ -96,13 +100,13 @@ pub async fn app_env(environment: &str) -> laravel::Result<(tempfile::TempDir, A
             );
         })
         .with_providers(|providers| {
-            providers.add(ActivitylogServiceProvider);
+            providers.add(service_provider());
         })
-        .with_migrations(db::migrations!("tests/migrations"))
+        .with_migrations(test_migrations())
         .with_events(|events, _| {
-            ActivitylogServiceProvider::observe::<Article>(events);
-            ActivitylogServiceProvider::observe::<Document>(events);
-            ActivitylogServiceProvider::observe::<Code>(events);
+            observe::<Article>(events);
+            observe::<Document>(events);
+            observe::<Code>(events);
         })
         .create();
     app.boot().await?;

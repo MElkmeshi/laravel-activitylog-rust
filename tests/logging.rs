@@ -17,7 +17,7 @@ async fn fluent_logging_round_trips_properties_identity_and_sql_filters() -> lar
             .log(":causer.title reviewed :subject.title, :properties.nested.list.0.name. :unknown.value").await?.unwrap();
         logger.activity().in_log("other").log("other").await?;
         logger.activity().on(ModelRef::new("code", "008")).in_log("security").event("reviewed").log("wrong subject").await?;
-        let rows = logger.query(&ActivityQuery::default().in_log(["security"]).for_subject(ModelRef::of(&subject)).caused_by(ModelRef::of(&causer)).for_event("reviewed")).await?;
+        let rows = logger.query(&ActivityQuery::default().in_log(["security"]).for_model(&subject).caused_by_model(&causer).for_event("reviewed")).await?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, id);
         assert_eq!(rows[0].description, "Editor reviewed Article, first. :unknown.value");

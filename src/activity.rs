@@ -170,9 +170,15 @@ impl ActivityQuery {
         self.subject = Some(subject);
         self
     }
+    pub fn for_model<M: crate::Model>(self, subject: &M) -> Self {
+        self.for_subject(ModelRef::of(subject))
+    }
     pub fn caused_by(mut self, causer: ModelRef) -> Self {
         self.causer = Some(causer);
         self
+    }
+    pub fn caused_by_model<M: crate::Model>(self, causer: &M) -> Self {
+        self.caused_by(ModelRef::of(causer))
     }
     pub fn for_event(mut self, event: impl Into<String>) -> Self {
         self.event = Some(event.into());
@@ -187,7 +193,7 @@ impl ActivityQuery {
         self
     }
 
-    pub(crate) async fn get(&self, mut query: db::Builder) -> Result<Vec<Activity>> {
+    pub(crate) async fn get<M: crate::Model>(&self, mut query: db::Builder) -> Result<Vec<M>> {
         if let Some(logs) = &self.logs {
             query = query.filter(db::col("log_name").is_in(logs.clone()));
         }
@@ -206,7 +212,7 @@ impl ActivityQuery {
         }
         Ok(query
             .select(
-                <Activity as crate::Model>::META
+                M::META
                     .columns
                     .iter()
                     .map(|column| column.name)
@@ -214,7 +220,7 @@ impl ActivityQuery {
             )
             .order_by("id")
             .offset(self.offset)
-            .get::<Activity>()
+            .get::<M>()
             .await?)
     }
 }

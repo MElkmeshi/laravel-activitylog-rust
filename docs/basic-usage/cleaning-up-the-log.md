@@ -17,3 +17,7 @@ number of 24-hour days are deleted. An activity exactly at the cutoff survives.
 
 Cleanup uses the configured table and connection. A null log name is included when
 cleaning all logs, but is not selected by a named-log filter.
+
+An application activity model can override `ActivityRecord::clean_activities` to apply
+its own retention policy. The command and direct API both use that policy. See
+[custom activity models](../advanced-usage/customizing-actions.md).

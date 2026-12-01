@@ -220,7 +220,7 @@ async fn provider_uses_transient_state_and_rejects_automatic_buffers() -> larave
     let bad = laravel::Application::configure()
         .for_testing(dir.path())
         .with_providers(|providers| {
-            providers.add(ActivitylogServiceProvider);
+            providers.add(service_provider());
         })
         .with_config(|config, _| {
             config.set(Config {
@@ -231,6 +231,61 @@ async fn provider_uses_transient_state_and_rejects_automatic_buffers() -> larave
         .create();
     assert!(
         bad.boot()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("explicitly owned")
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn native_environment_validation_and_application_config_precedence() -> laravel::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let disabled = laravel::Application::configure()
+        .for_testing(directory.path())
+        .with_env("ACTIVITYLOG_ENABLED", "false")
+        .with_providers(|providers| {
+            providers.add(service_provider());
+        })
+        .create();
+    assert!(!disabled.config().section::<Config>().enabled);
+    disabled.boot().await?;
+    let overridden = laravel::Application::configure()
+        .for_testing(directory.path())
+        .with_env("ACTIVITYLOG_ENABLED", "false")
+        .with_providers(|providers| {
+            providers.add(service_provider());
+        })
+        .with_config(|config, _| {
+            config.set(Config::default());
+        })
+        .create();
+    assert!(overridden.config().section::<Config>().enabled);
+    overridden.boot().await?;
+    let invalid = laravel::Application::configure()
+        .for_testing(directory.path())
+        .with_env("ACTIVITYLOG_ENABLED", "perhaps")
+        .with_providers(|providers| {
+            providers.add(service_provider());
+        })
+        .try_create();
+    assert!(
+        invalid
+            .expect_err("invalid environment should reject application creation")
+            .to_string()
+            .contains("ACTIVITYLOG_ENABLED")
+    );
+    let buffered = laravel::Application::configure()
+        .for_testing(directory.path())
+        .with_env("ACTIVITYLOG_BUFFER_ENABLED", "true")
+        .with_providers(|providers| {
+            providers.add(service_provider());
+        })
+        .create();
+    assert!(
+        buffered
+            .boot()
             .await
             .unwrap_err()
             .to_string()

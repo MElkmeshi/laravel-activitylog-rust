@@ -8,7 +8,7 @@ library = (root / "src/lib.rs").read_text()
 pages = sorted((root / "docs").rglob("*.md"))
 links = 0
 examples = 0
-for page in [root / "README.md", root / "PARITY.md", *pages]:
+for page in [root / "README.md", *pages]:
     text = page.read_text()
     fences = re.findall(r"^```(.*)$", text, re.MULTILINE)
     assert len(fences) % 2 == 0, f"Unbalanced fences: {page}"

@@ -8,7 +8,7 @@ against the framework's actual model and event APIs:
 
 ```rust
 use laravel::{Application, model::model};
-use spatie_activitylog::{ActivityModel, ActivitylogServiceProvider, LogOptions};
+use spatie_activitylog::{ActivityModel, service_provider, observe, LogOptions};
 
 #[model]
 pub struct Article {
@@ -28,8 +28,8 @@ impl ActivityModel for Article {
 
 let app = Application::configure()
     .replace_env(laravel::config::Env::default())
-    .with_providers(|providers| { providers.add(ActivitylogServiceProvider); })
-    .with_events(|events, _| { ActivitylogServiceProvider::observe::<Article>(events); })
+    .with_providers(|providers| { providers.add(service_provider()); })
+    .with_events(|events, _| { observe::<Article>(events); })
     .create();
 # let _ = app;
 ```
