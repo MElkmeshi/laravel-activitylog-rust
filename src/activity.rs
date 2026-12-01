@@ -7,11 +7,18 @@ use serde_json::Value;
 /// Keys are stored as text so integer, UUID, ULID and string models can share a log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelRef {
+    /// Model morph name.
     pub kind: String,
+    /// Primary key encoded as text.
     pub id: String,
 }
 
 impl ModelRef {
+    /// Construct an identity without loading a model.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "accept both borrowed string keys and small integer keys without requiring an extra reference"
+    )]
     pub fn new(kind: impl Into<String>, id: impl ToString) -> Self {
         Self {
             kind: kind.into(),
@@ -19,6 +26,7 @@ impl ModelRef {
         }
     }
 
+    /// Read the morph name and primary key from a native model.
     pub fn of<M: crate::Model>(model: &M) -> Self {
         Self::new(M::META.morph, M::META.key.get(model))
     }
@@ -27,21 +35,34 @@ impl ModelRef {
 /// A persisted activity. This is a native ORM model, not a persistence adapter.
 #[model(table = "activity_log")]
 pub struct Activity {
+    /// Auto-incrementing activity key.
     pub id: i64,
+    /// Named log, if selected.
     pub log_name: Option<String>,
+    /// Description after placeholder substitution and hooks.
     pub description: String,
+    /// Subject morph name.
     pub subject_type: Option<String>,
+    /// Subject primary key encoded as text.
     pub subject_id: Option<String>,
+    /// Actor morph name.
     pub causer_type: Option<String>,
+    /// Actor primary key encoded as text.
     pub causer_id: Option<String>,
+    /// Model event or application-defined event name.
     pub event: Option<String>,
+    /// Selected new attributes and old values for model events.
     pub attribute_changes: Value,
+    /// Application-supplied JSON properties.
     pub properties: Value,
+    /// Activity creation time.
     pub created_at: Timestamp,
+    /// Activity update time.
     pub updated_at: Timestamp,
 }
 
 impl Activity {
+    /// Return the subject identity when both its type and key are present.
     pub fn subject(&self) -> Option<ModelRef> {
         Some(ModelRef::new(
             self.subject_type.as_ref()?,
@@ -49,6 +70,7 @@ impl Activity {
         ))
     }
 
+    /// Return the actor identity when both its type and key are present.
     pub fn causer(&self) -> Option<ModelRef> {
         Some(ModelRef::new(
             self.causer_type.as_ref()?,
@@ -56,6 +78,7 @@ impl Activity {
         ))
     }
 
+    /// Read a property by exact key or a dotted object/array path.
     pub fn get_property(&self, path: &str) -> Option<&Value> {
         get_path(self.properties.as_object()?, path)
     }
@@ -64,14 +87,23 @@ impl Activity {
 /// Mutable data passed through hooks before an activity is inserted.
 #[derive(Debug, Clone)]
 pub struct ActivityDraft {
+    /// Named log, if selected.
     pub log_name: Option<String>,
+    /// Description to persist.
     pub description: String,
+    /// Model the activity concerns.
     pub subject: Option<ModelRef>,
+    /// Actor responsible for the activity, if known.
     pub causer: Option<ModelRef>,
+    /// Model event or application-defined event name.
     pub event: Option<String>,
+    /// Selected new attributes and old values.
     pub attribute_changes: Attributes,
+    /// Application-supplied JSON properties.
     pub properties: Attributes,
+    /// Activity creation time.
     pub created_at: Timestamp,
+    /// Activity update time.
     pub updated_at: Timestamp,
     /// Columns added by application migrations. Read them using the query builder or your own model.
     pub extra: Attributes,
@@ -111,9 +143,7 @@ impl ActivityDraft {
             ]
             .contains(&key.as_str())
             {
-                return Err(crate::Error::Invalid(format!(
-                    "custom column conflicts with activity field: {key}"
-                )));
+                return Err(crate::Error::ReservedColumn(key.clone()));
             }
             let value: db::Value<'static> = match value {
                 Value::Null => None::<String>.into(),
@@ -152,42 +182,51 @@ pub fn migrations() -> db::Migrations {
 
 /// Filters apply in SQL, ordered by ascending activity ID.
 #[derive(Debug, Default, Clone)]
+#[must_use]
 pub struct ActivityQuery {
-    pub logs: Option<Vec<String>>,
-    pub subject: Option<ModelRef>,
-    pub causer: Option<ModelRef>,
-    pub event: Option<String>,
-    pub limit: Option<u64>,
-    pub offset: u64,
+    logs: Option<Vec<String>>,
+    subject: Option<ModelRef>,
+    causer: Option<ModelRef>,
+    event: Option<String>,
+    limit: Option<u64>,
+    offset: u64,
 }
 
 impl ActivityQuery {
+    /// Select named logs. An empty list matches no activities.
     pub fn in_log(mut self, logs: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.logs = Some(logs.into_iter().map(Into::into).collect());
         self
     }
+    /// Select a subject by morph name and primary key.
     pub fn for_subject(mut self, subject: ModelRef) -> Self {
         self.subject = Some(subject);
         self
     }
+    /// Select activities concerning a native model.
     pub fn for_model<M: crate::Model>(self, subject: &M) -> Self {
         self.for_subject(ModelRef::of(subject))
     }
+    /// Select an actor by morph name and primary key.
     pub fn caused_by(mut self, causer: ModelRef) -> Self {
         self.causer = Some(causer);
         self
     }
+    /// Select activities attributed to a native model.
     pub fn caused_by_model<M: crate::Model>(self, causer: &M) -> Self {
         self.caused_by(ModelRef::of(causer))
     }
+    /// Select an exact event name.
     pub fn for_event(mut self, event: impl Into<String>) -> Self {
         self.event = Some(event.into());
         self
     }
+    /// Return at most this many activities.
     pub fn limit(mut self, limit: u64) -> Self {
         self.limit = Some(limit);
         self
     }
+    /// Skip this many activities in ascending ID order.
     pub fn offset(mut self, offset: u64) -> Self {
         self.offset = offset;
         self

@@ -40,8 +40,8 @@ pub fn service_provider_with_model<M: ActivityRecord>() -> impl ServiceProvider 
         })
         .boot(|app| async move {
             let logger = app.resolve::<ModelActivityLog<M>>().await?;
-            if logger.config.buffer.enabled {
-                return Err(crate::Error::Invalid("automatic observers require immediate logging; use an explicitly owned ActivityLog for buffering and call flush().await".into()).into());
+            if logger.config().buffer.enabled {
+                return Err(crate::Error::BufferedObservers.into());
             }
             Ok(())
         })

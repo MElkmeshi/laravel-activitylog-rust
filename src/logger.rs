@@ -16,12 +16,19 @@ pub type ActivityLog = ModelActivityLog<Activity>;
 
 /// A native activity model. Override insertion to use custom columns, casts or model hooks.
 pub trait ActivityRecord: Model<Key = i64> {
+    /// Insert a draft and return its primary key.
+    ///
+    /// # Errors
+    /// Return a database, serialization or application hook failure.
     fn insert_activity(
         config: &Config,
         activity: &ActivityDraft,
     ) -> impl std::future::Future<Output = Result<i64>> + Send;
 
     /// Override to apply an application retention policy to both the API and console command.
+    ///
+    /// # Errors
+    /// Returns a framework error if deletion fails.
     fn clean_activities(
         config: &Config,
         cutoff: Timestamp,
@@ -51,7 +58,7 @@ impl ActivityRecord for Activity {
     }
 }
 
-pub type BeforeLogging = Arc<dyn Fn(&mut ActivityDraft) -> Result<()> + Send + Sync>;
+type BeforeLogging = Arc<dyn Fn(&mut ActivityDraft) -> Result<()> + Send + Sync>;
 
 struct State {
     enabled: bool,
@@ -63,7 +70,7 @@ struct State {
 /// Construct per request/job. Clones share overrides and an optional explicit-flush buffer.
 #[derive(Clone)]
 pub struct ModelActivityLog<M: ActivityRecord> {
-    pub config: Config,
+    config: Config,
     state: Arc<Mutex<State>>,
     flush_lock: Arc<tokio::sync::Mutex<()>>,
     model: PhantomData<M>,
@@ -72,6 +79,17 @@ pub struct ModelActivityLog<M: ActivityRecord> {
 impl Default for ActivityLog {
     fn default() -> Self {
         Self::new(Config::default())
+    }
+}
+
+impl<M: ActivityRecord> std::fmt::Debug for ModelActivityLog<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = self.state();
+        f.debug_struct("ModelActivityLog")
+            .field("enabled", &state.enabled)
+            .field("hooks", &state.hooks.len())
+            .field("pending", &state.pending.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -87,6 +105,7 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
         Self::new(config)
     }
 
+    /// Construct a logger using the exact destination and settings supplied.
     pub fn new(config: Config) -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
@@ -118,31 +137,47 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
             None => db::default_connection(),
         }
     }
+    /// Read the immutable settings shared by this logger's clones.
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+    /// Enable logging on this logger and its clones.
     pub fn enable_logging(&self) {
         self.state().enabled = true;
     }
+    /// Disable logging on this logger and its clones without clearing pending activities.
     pub fn disable_logging(&self) {
         self.state().enabled = false;
     }
+    /// Whether this logger and the current task scope permit logging.
     pub fn is_enabled(&self) -> bool {
         self.state().enabled && crate::scope::enabled()
     }
+    /// Set the fallback actor for this logger and its clones.
     pub fn default_causer(&self, causer: Option<ModelRef>) {
         self.state().causer = causer;
     }
-    pub fn before_logging(&self, hook: BeforeLogging) {
-        self.state().hooks.push(hook);
+    /// Register an ordered hook shared by this logger's clones, run before persistence.
+    pub fn before_logging(
+        &self,
+        hook: impl Fn(&mut ActivityDraft) -> Result<()> + Send + Sync + 'static,
+    ) {
+        self.state().hooks.push(Arc::new(hook));
     }
+    /// Remove all hooks registered on this logger and its clones.
     pub fn clear_before_logging_callbacks(&self) {
         self.state().hooks.clear();
     }
+    /// Number of buffered activities awaiting an explicit flush.
     pub fn pending_count(&self) -> usize {
         self.state().pending.len()
     }
+    /// Whether this logger has any buffered activities.
     pub fn has_pending(&self) -> bool {
         self.pending_count() != 0
     }
 
+    /// Begin a new fluent operation using the current defaults and timestamp.
     pub fn activity(&self) -> PendingActivityLog<'_, M> {
         let now = laravel::now().timestamp();
         PendingActivityLog {
@@ -151,7 +186,7 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
                 log_name: self.config.default_log_name.clone(),
                 description: String::new(),
                 subject: None,
-                causer: self.state().causer.clone(),
+                causer: None,
                 event: None,
                 attribute_changes: Attributes::new(),
                 properties: Attributes::new(),
@@ -164,20 +199,27 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
             causer_explicit: false,
         }
     }
+    /// Fetch matching activities from this logger's table and connection.
+    ///
+    /// # Errors
+    /// Returns a framework error if the query or model hydration fails.
     pub async fn query(&self, query: &ActivityQuery) -> Result<Vec<M>> {
         query.get(self.table()).await
     }
 
     /// Delete strictly older timestamps; a record exactly at the cutoff survives.
+    ///
+    /// # Errors
+    /// Returns an error for zero or unrepresentable retention, or when deletion fails.
     pub async fn clean(&self, days: u32, log: Option<&str>) -> Result<u64> {
         if days == 0 {
-            return Err(Error::Invalid("days must be a positive integer".into()));
+            return Err(Error::InvalidRetention);
         }
         let cutoff = laravel::now()
             .checked_sub(laravel::time::SignedDuration::from_secs(
                 i64::from(days) * 86400,
             ))
-            .map_err(|e| Error::Invalid(e.to_string()))?;
+            .map_err(|_| Error::RetentionOutOfRange)?;
         M::clean_activities(&self.config, cutoff.timestamp(), log).await
     }
 
@@ -211,6 +253,9 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
     /// Flush a request/job's buffer. Inside a transaction, defer until commit and return zero.
     /// A rollback discards the flush request. Errors retain the buffer for retry.
     /// Cancellation also retains it; if cancellation races a commit, inspect the database before retrying.
+    ///
+    /// # Errors
+    /// Returns a database or custom insertion error without removing pending records.
     pub async fn flush(&self) -> Result<usize> {
         let logger = self.clone();
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -246,6 +291,9 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
     }
 
     /// Log a native model event. Ordinary users register observers instead of calling this.
+    ///
+    /// # Errors
+    /// Returns a snapshot, hook or database error. Failed hooks prevent persistence.
     pub async fn record_event<N: ActivityModel>(
         &self,
         model: &N,
@@ -309,6 +357,7 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
 }
 
 /// A fluent log operation. `log().await` returns the inserted ID, or None when disabled/deferred.
+#[must_use = "call log().await to record the activity"]
 pub struct PendingActivityLog<'a, M: ActivityRecord = Activity> {
     logger: &'a ModelActivityLog<M>,
     activity: ActivityDraft,
@@ -317,78 +366,111 @@ pub struct PendingActivityLog<'a, M: ActivityRecord = Activity> {
     causer_explicit: bool,
 }
 
+impl<M: ActivityRecord> std::fmt::Debug for PendingActivityLog<'_, M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingActivityLog").finish_non_exhaustive()
+    }
+}
+
 impl<M: ActivityRecord> PendingActivityLog<'_, M> {
+    /// Set the subject and discard any previous subject placeholder values.
     pub fn performed_on(mut self, subject: ModelRef) -> Self {
         self.activity.subject = Some(subject);
         self.subject_attributes.clear();
         self
     }
+    /// Alias for [`Self::performed_on`].
     pub fn on(self, subject: ModelRef) -> Self {
         self.performed_on(subject)
     }
+    /// Set the subject and use its serialized fields for placeholders.
+    ///
+    /// # Errors
+    /// Returns an error if serialization fails or does not produce an object.
     pub fn performed_on_model<N: Model + Serialize>(self, model: &N) -> Result<Self> {
         Ok(self
             .performed_on(ModelRef::of(model))
             .subject_attributes(serialized(model)?))
     }
+    /// Set an explicit actor, overriding logger and task defaults.
     pub fn caused_by(mut self, causer: ModelRef) -> Self {
         self.activity.causer = Some(causer);
         self.causer_explicit = true;
         self.causer_attributes.clear();
         self
     }
+    /// Alias for [`Self::caused_by`].
     pub fn by(self, causer: ModelRef) -> Self {
         self.caused_by(causer)
     }
+    /// Set an explicit actor and use its serialized fields for placeholders.
+    ///
+    /// # Errors
+    /// Returns an error if serialization fails or does not produce an object.
     pub fn caused_by_model<N: Model + Serialize>(self, model: &N) -> Result<Self> {
         Ok(self
             .caused_by(ModelRef::of(model))
             .causer_attributes(serialized(model)?))
     }
+    /// Explicitly omit the actor, overriding logger and task defaults.
     pub fn caused_by_anonymous(mut self) -> Self {
         self.activity.causer = None;
         self.causer_explicit = true;
         self.causer_attributes.clear();
         self
     }
+    /// Set a model event or application-defined event name.
     pub fn event(mut self, event: impl Into<String>) -> Self {
         self.activity.event = Some(event.into());
         self
     }
+    /// Replace the selected old and new attribute values.
     pub fn with_changes(mut self, changes: Attributes) -> Self {
         self.activity.attribute_changes = changes;
         self
     }
+    /// Replace all application properties.
     pub fn with_properties(mut self, properties: Attributes) -> Self {
         self.activity.properties = properties;
         self
     }
+    /// Insert or replace one application property.
     pub fn with_property(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.activity.properties.insert(key.into(), value.into());
         self
     }
+    /// Override the creation time without changing the update time.
     pub fn created_at(mut self, time: Timestamp) -> Self {
         self.activity.created_at = time;
         self
     }
+    /// Select a log or explicitly omit its name.
     pub fn use_log(mut self, name: Option<String>) -> Self {
         self.activity.log_name = name;
         self
     }
+    /// Select a named log.
     pub fn in_log(self, name: impl Into<String>) -> Self {
         self.use_log(Some(name.into()))
     }
+    /// Replace subject placeholder values without persisting them as properties.
     pub fn subject_attributes(mut self, attributes: Attributes) -> Self {
         self.subject_attributes = attributes;
         self
     }
+    /// Replace actor placeholder values without persisting them as properties.
     pub fn causer_attributes(mut self, attributes: Attributes) -> Self {
         self.causer_attributes = attributes;
         self
     }
+    /// Apply a builder callback only when the condition is true.
     pub fn when(self, condition: bool, callback: impl FnOnce(Self) -> Self) -> Self {
         if condition { callback(self) } else { self }
     }
+    /// Resolve the actor and edit this draft before logging.
+    ///
+    /// # Errors
+    /// Returns the callback's error without persisting the draft.
     pub fn tap(mut self, callback: impl FnOnce(&mut ActivityDraft) -> Result<()>) -> Result<Self> {
         self.resolve_causer();
         self.causer_explicit = true;
@@ -403,6 +485,10 @@ impl<M: ActivityRecord> PendingActivityLog<'_, M> {
         }
     }
 
+    /// Resolve placeholders, run hooks and persist or defer this activity.
+    ///
+    /// # Errors
+    /// Returns a hook, serialization or database error. Failed hooks prevent persistence.
     pub async fn log(self, description: impl AsRef<str>) -> Result<Option<i64>> {
         self.log_with_hook(description, |_| Ok(())).await
     }
@@ -443,10 +529,10 @@ impl<M: ActivityRecord> PendingActivityLog<'_, M> {
 }
 
 fn serialized(model: &(impl Model + Serialize)) -> Result<Attributes> {
-    serde_json::to_value(model)?
-        .as_object()
-        .cloned()
-        .ok_or_else(|| Error::Invalid("model must serialize as an object".into()))
+    match serde_json::to_value(model)? {
+        Value::Object(attributes) => Ok(attributes),
+        _ => Err(Error::InvalidModelAttributes),
+    }
 }
 
 fn resolve_description(

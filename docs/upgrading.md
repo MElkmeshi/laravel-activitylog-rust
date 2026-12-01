@@ -3,6 +3,16 @@ title: Upgrading
 weight: 7
 ---
 
+- Register hooks with `logger.before_logging(|draft| { ...; Ok(()) })` instead of
+  wrapping callbacks in `Arc`. The `BeforeLogging` type is now internal.
+- Read logger settings with `logger.config()`. Configure a logger at construction;
+  destination and buffering settings can no longer change while it holds pending records.
+- Build queries through `ActivityQuery::default()` and its fluent methods instead of
+  setting query fields directly.
+- Match validation failures using `Error::InvalidRetention`, `RetentionOutOfRange`,
+  `ReservedColumn(name)`, `InvalidModelAttributes`, `UnsupportedColumnValue` or
+  `BufferedObservers` instead of inspecting `Error::Invalid` strings. Application hooks
+  can convert their errors through `laravel::Error` into `Error::Framework`.
 - Change the Cargo dependency to `spatie-laravel-activitylog` and update its Git revision.
   Rust imports remain `spatie_activitylog`. Regenerate your lockfile.
 - Register `service_provider()` instead of the former provider unit type. Model observers

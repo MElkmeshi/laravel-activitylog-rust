@@ -31,7 +31,7 @@ filters in SQL. It orders by activity ID. `in_log([])` matches nothing.
 `activity.subject()` and `activity.causer()` return stored identities. Resolve a related
 model with that model's native typed query; there is no dynamic model registry.
 
-Use `tap` for one operation or `before_logging(Arc::new(callback))` for every operation
+Use `tap` for one operation or `before_logging(callback)` for every operation
 through that logger. Hooks receive an `ActivityDraft` and return `Result<()>`; a failure
 stops the insert. Model hooks run before logger hooks, after placeholder substitution.
 Add custom fields to `ActivityDraft.extra` after adding their columns with a native schema

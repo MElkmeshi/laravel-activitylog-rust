@@ -23,10 +23,30 @@ JSON subkeys use arrow paths, such as `meta->preferences->theme`. Unselected sub
 are omitted. Related/accessor values explicitly supplied in a snapshot use dot paths,
 such as `author.name`. Missing selected values are JSON null.
 
-The native framework uses typed columns and compile-time fill structures, not runtime
-fillable/guarded arrays. There are no `log_fillable` or `log_unguarded` shims. Select the
-columns explicitly. The default snapshot reads native database values; override both
-snapshot methods when you need custom current and previous representations.
+Select safe columns explicitly. The default snapshot reads native database values;
+override both snapshot methods when you need custom current and previous representations.
+
+```rust
+use serde_json::json;
+use spatie_activitylog::{LogOptions, ModelRef, ModelSnapshot};
+
+let old = ModelSnapshot {
+    reference: ModelRef::new("article", 7),
+    attributes: json!({"title": "Draft", "secret": "private"}).as_object().unwrap().clone(),
+    raw_attributes: Default::default(),
+};
+let new = ModelSnapshot {
+    attributes: json!({"title": "Published", "secret": "private"}).as_object().unwrap().clone(),
+    ..old.clone()
+};
+let changes = LogOptions::defaults()
+    .log_only(["title"])
+    .log_only_dirty()
+    .changes("updated", &new, Some(&old), &[]);
+
+assert_eq!(changes["old"], json!({"title": "Draft"}));
+assert_eq!(changes["attributes"], json!({"title": "Published"}));
+```
 
 Callback-free options can be serialized with Serde. Serializing a description callback
 returns an error; recreate executable callbacks in the model implementation instead.

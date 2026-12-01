@@ -21,39 +21,41 @@ Run your application's `migrate` command to create `activity_log`.
 
 ## Usage
 
-This complete example boots a real application, runs the package migration, writes an
-activity and reads it through the native ORM. Ordinary application code only needs the
-logging and query calls inside the scope.
+1. Register the provider and run migrations.
+2. Create a logger for the request or job.
+3. Chain properties and call `log().await?`.
+4. Read activities with the native ORM or `ActivityQuery`.
+
+This example writes an activity and reads its saved properties:
 
 ```rust
-use laravel::{Application, testing::MakesConsoleRequests};
-use spatie_activitylog::{Activity, ActivityLog, service_provider};
+use spatie_activitylog::{Activity, ActivityLog};
+# use laravel::{Application, testing::MakesConsoleRequests};
 
 # #[tokio::main]
 # async fn main() -> laravel::Result<()> {
-let directory = tempfile::tempdir()?;
-let app = Application::configure()
-    .for_testing(directory.path())
-    .with_env("DB_CONNECTION", "sqlite")
-    .with_env("DATABASE_URL", "sqlite::memory:")
-    .with_providers(|providers| { providers.add(service_provider()); })
-    .create();
+# let directory = tempfile::tempdir()?;
+# let app = Application::configure()
+#     .for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite")
+#     .with_env("DATABASE_URL", "sqlite::memory:")
+#     .with_providers(|providers| { providers.add(spatie_activitylog::service_provider()); })
+#     .create();
+# app.command("migrate --force --no-interaction").await.assert_successful();
+# app.scope(async || -> laravel::Result<()> {
+let logger = ActivityLog::default();
+let id = logger.activity()
+    .in_log("security")
+    .with_property("ip", "127.0.0.1")
+    .log("Signed in")
+    .await?
+    .unwrap();
 
-app.command("migrate --force --no-interaction").await.assert_successful();
-app.scope(async || -> laravel::Result<()> {
-    let logger = ActivityLog::default();
-    let id = logger.activity()
-        .in_log("security")
-        .with_property("ip", "127.0.0.1")
-        .log("Signed in")
-        .await?
-        .unwrap();
-
-    let activity = Activity::find_or_fail(id).await?;
-    assert_eq!(activity.description, "Signed in");
-    assert_eq!(activity.properties["ip"], "127.0.0.1");
-    Ok(())
-}).await?;
+let activity = Activity::find_or_fail(id).await?;
+assert_eq!(activity.description, "Signed in");
+assert_eq!(activity.properties["ip"], "127.0.0.1");
+# Ok(())
+# }).await?;
 # Ok(())
 # }
 ```
@@ -71,6 +73,10 @@ ordinary creates, updates and deletes. Select safe columns using `LogOptions::lo
   `observe_with_model::<YourModel, YourActivity>` with it.
 - Typed config reads `ACTIVITYLOG_ENABLED` and `ACTIVITYLOG_BUFFER_ENABLED` through the
   framework environment. Application config overrides provider defaults.
+- `logger.before_logging(|draft| { ...; Ok(()) })` adds an ordered callback shared by
+  the logger's clones. Settings are immutable after construction and readable with `config()`.
+- Errors distinguish invalid retention, reserved custom columns, invalid model attributes,
+  unsupported column values, buffered observers, serialization and framework failures.
 
 ## Guides
 

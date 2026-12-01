@@ -1,213 +1,39 @@
-use crate::{ActivityDraft, Attributes, Model, ModelRef, Result, activity::get_path};
-use serde::{Deserialize, Serialize};
+use crate::{ActivityDraft, Attributes, LogOptions, Model, ModelRef, Result};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, sync::Arc};
-
-type EventDescription = Arc<dyn Fn(&str) -> String + Send + Sync>;
-
-/// Select columns and control how model events become activities.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LogOptions {
-    pub log_name: Option<String>,
-    pub log_empty_changes: bool,
-    pub log_only_dirty: bool,
-    pub log_attributes: Vec<String>,
-    pub log_except_attributes: Vec<String>,
-    pub dont_log_if_attributes_changed_only: Vec<String>,
-    pub attribute_raw_values: Vec<String>,
-    #[serde(serialize_with = "serialize_description", skip_deserializing)]
-    pub description_for_event: Option<EventDescription>,
-}
-
-fn serialize_description<S: serde::Serializer>(
-    description: &Option<EventDescription>,
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error> {
-    if description.is_some() {
-        return Err(serde::ser::Error::custom(
-            "description callbacks cannot be serialized; configure them in the model implementation",
-        ));
-    }
-    serializer.serialize_none()
-}
-
-impl Default for LogOptions {
-    fn default() -> Self {
-        Self {
-            log_name: None,
-            log_empty_changes: true,
-            log_only_dirty: false,
-            log_attributes: Vec::new(),
-            log_except_attributes: Vec::new(),
-            dont_log_if_attributes_changed_only: Vec::new(),
-            attribute_raw_values: Vec::new(),
-            description_for_event: None,
-        }
-    }
-}
-
-impl LogOptions {
-    pub fn defaults() -> Self {
-        Self::default()
-    }
-    pub fn log_all(self) -> Self {
-        self.log_only(["*"])
-    }
-    pub fn log_only_dirty(mut self) -> Self {
-        self.log_only_dirty = true;
-        self
-    }
-    pub fn dont_log_empty_changes(mut self) -> Self {
-        self.log_empty_changes = false;
-        self
-    }
-    pub fn log_empty_changes(mut self) -> Self {
-        self.log_empty_changes = true;
-        self
-    }
-    pub fn use_log_name(mut self, name: impl Into<String>) -> Self {
-        self.log_name = Some(name.into());
-        self
-    }
-    pub fn log_only(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.log_attributes = names.into_iter().map(Into::into).collect();
-        self
-    }
-    pub fn log_except(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.log_except_attributes = names.into_iter().map(Into::into).collect();
-        self
-    }
-    pub fn dont_log_if_attributes_changed_only(
-        mut self,
-        names: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.dont_log_if_attributes_changed_only = names.into_iter().map(Into::into).collect();
-        self
-    }
-    pub fn use_attribute_raw_values(
-        mut self,
-        names: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.attribute_raw_values = names.into_iter().map(Into::into).collect();
-        self
-    }
-    pub fn set_description_for_event(
-        mut self,
-        callback: impl Fn(&str) -> String + Send + Sync + 'static,
-    ) -> Self {
-        self.description_for_event = Some(Arc::new(callback));
-        self
-    }
-
-    fn names(&self, snapshot: &ModelSnapshot, except: &[String]) -> BTreeSet<String> {
-        let mut names = BTreeSet::new();
-        for name in &self.log_attributes {
-            if name == "*" {
-                names.extend(snapshot.attributes.keys().cloned());
-            } else {
-                names.insert(name.clone());
-            }
-        }
-        names.retain(|name| !self.log_except_attributes.contains(name) && !except.contains(name));
-        names
-    }
-
-    fn extract(&self, snapshot: &ModelSnapshot, names: &BTreeSet<String>) -> Attributes {
-        let mut result = Attributes::new();
-        for name in names {
-            let attributes = if self.attribute_raw_values.contains(name) {
-                &snapshot.raw_attributes
-            } else {
-                &snapshot.attributes
-            };
-            if name.contains("->") {
-                let path = name.replace("->", ".");
-                set_path(
-                    &mut result,
-                    &path,
-                    get_path(attributes, &path).cloned().unwrap_or(Value::Null),
-                );
-            } else {
-                result.insert(
-                    name.clone(),
-                    get_path(attributes, name).cloned().unwrap_or(Value::Null),
-                );
-            }
-        }
-        result
-    }
-
-    pub fn changes(
-        &self,
-        event: &str,
-        new: &ModelSnapshot,
-        old: Option<&ModelSnapshot>,
-        except: &[String],
-    ) -> Attributes {
-        let names = self.names(new, except);
-        if names.is_empty() {
-            return Attributes::new();
-        }
-        let mut attributes = self.extract(new, &names);
-        if event == "deleted" {
-            return Attributes::from_iter([("old".into(), Value::Object(attributes))]);
-        }
-        let mut changes = Attributes::new();
-        if event == "updated" {
-            let mut previous = old.map(|old| self.extract(old, &names)).unwrap_or_else(|| {
-                attributes
-                    .keys()
-                    .map(|key| (key.clone(), Value::Null))
-                    .collect()
-            });
-            if self.log_only_dirty {
-                attributes.retain(|key, value| previous.get(key) != Some(value));
-                previous.retain(|key, _| attributes.contains_key(key));
-            }
-            changes.insert("old".into(), Value::Object(previous));
-        }
-        changes.insert("attributes".into(), Value::Object(attributes));
-        changes
-    }
-}
-
-fn set_path(attributes: &mut Attributes, path: &str, value: Value) {
-    if let Some((key, rest)) = path.split_once('.') {
-        let nested = attributes.entry(key).or_insert_with(|| json!({}));
-        if !nested.is_object() {
-            *nested = json!({});
-        }
-        if let Some(nested) = nested.as_object_mut() {
-            set_path(nested, rest, value);
-        }
-    } else {
-        attributes.insert(path.into(), value);
-    }
-}
 
 /// Explicit snapshots allow applications to supply redacted, related or formatted values.
 #[derive(Debug, Clone)]
 pub struct ModelSnapshot {
+    /// Identity of the model represented by the snapshot.
     pub reference: ModelRef,
+    /// Formatted values used by default for logged changes and placeholders.
     pub attributes: Attributes,
+    /// Stored values used to detect changes and satisfy raw-value selections.
     pub raw_attributes: Attributes,
 }
 
 /// Opt a native framework model into activity logging.
 pub trait ActivityModel: Model {
+    /// Select safe columns and configure model-event logging.
     fn get_activitylog_options(&self) -> LogOptions {
         LogOptions::defaults()
     }
+
+    /// Event names to record; defaults to created, updated and deleted.
     fn events_to_be_recorded(&self) -> Vec<String> {
         ["created", "updated", "deleted"].map(str::to_owned).into()
     }
+
+    /// Whether this particular model should be logged.
     fn activity_logging_enabled(&self) -> bool {
         true
     }
 
     /// Uses database column names, including fields hidden by Serde. Select safe columns explicitly.
     /// Override this method for related/accessor data; there is no runtime model registry.
+    ///
+    /// # Errors
+    /// Returns an error if a column cannot be represented as JSON.
     fn activity_snapshot(&self) -> Result<ModelSnapshot> {
         let mut attributes = Attributes::new();
         // The native query value's JSON encoding preserves dates, JSON, UUIDs and typed NULLs.
@@ -223,6 +49,9 @@ pub trait ActivityModel: Model {
     }
 
     /// Override alongside custom snapshots when old formatted values differ from stored columns.
+    ///
+    /// # Errors
+    /// Returns an error if the current snapshot or an old column cannot be represented as JSON.
     fn activity_old_snapshot(
         &self,
         changes: &laravel::model::Changes<Self>,
@@ -236,6 +65,10 @@ pub trait ActivityModel: Model {
         Ok(old)
     }
 
+    /// Edit the draft after placeholder substitution and before logger hooks.
+    ///
+    /// # Errors
+    /// Return an error to prevent persistence and fail the model event listener.
     fn before_activity_logged(&self, _activity: &mut ActivityDraft, _event: &str) -> Result<()> {
         Ok(())
     }
@@ -265,10 +98,6 @@ fn column_json(value: laravel::db::Value<'_>) -> Result<Value> {
         V::Json(Some(v)) => serde_json::to_value(v)?,
         V::Json(None) => Value::Null,
         V::Vector(v) => json!(v),
-        _ => {
-            return Err(crate::Error::Invalid(
-                "unsupported model column value; override activity_snapshot".into(),
-            ));
-        }
+        _ => return Err(crate::Error::UnsupportedColumnValue),
     })
 }

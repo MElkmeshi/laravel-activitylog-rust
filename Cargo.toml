@@ -17,7 +17,7 @@ publish = false
 name = "spatie_activitylog"
 
 [dependencies]
-spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f5a00d0986f79b9270a9269739f67baa942b23e1", features = ["database"] }
+spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f6bd3392e3376617a7835b898d9b4daeae54bf55", features = ["database"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
@@ -32,6 +32,12 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+redundant_clone = "warn"
+needless_pass_by_value = "warn"
+doc_markdown = "warn"
+missing_errors_doc = "warn"
 
 [profile.release]
 lto = "thin"

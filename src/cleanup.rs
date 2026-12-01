@@ -3,7 +3,7 @@ use laravel::console::{Command, Console, clap};
 use std::marker::PhantomData;
 
 /// Delete old activities using the selected model's retention policy.
-#[derive(clap::Parser)]
+#[derive(Debug, clap::Parser)]
 #[command(name = "activitylog:clean")]
 pub struct CleanActivityLog<M: ActivityRecord = Activity> {
     log: Option<String>,
@@ -24,7 +24,7 @@ impl<M: ActivityRecord> Command for CleanActivityLog<M> {
         let logger = laravel::resolve::<ModelActivityLog<M>>().await?;
         let count = logger
             .clean(
-                self.days.unwrap_or(logger.config.clean_after_days),
+                self.days.unwrap_or(logger.config().clean_after_days),
                 self.log.as_deref(),
             )
             .await?;

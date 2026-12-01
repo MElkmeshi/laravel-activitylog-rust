@@ -3,12 +3,15 @@ title: Logging model events
 weight: 1
 ---
 
-Use the real model macro and opt in with `ActivityModel`. This registration compiles
-against the framework's actual model and event APIs:
+- Define a native model with `#[model]`.
+- Implement `ActivityModel` and select safe columns through `LogOptions`.
+- Register `observe::<YourModel>` once with the application's event dispatcher.
+- Create, update or delete models through the ORM to record their lifecycle events.
 
 ```rust
-use laravel::{Application, model::model};
-use spatie_activitylog::{ActivityModel, service_provider, observe, LogOptions};
+use laravel::{Application, model::{model, create, update}};
+use spatie_activitylog::{Activity, ActivityModel, service_provider, observe, LogOptions};
+# use laravel::testing::MakesConsoleRequests;
 
 #[model]
 pub struct Article {
@@ -26,18 +29,40 @@ impl ActivityModel for Article {
     }
 }
 
+# #[tokio::main]
+# async fn main() -> laravel::Result<()> {
+# let directory = tempfile::tempdir()?;
 let app = Application::configure()
-    .replace_env(laravel::config::Env::default())
+    .for_testing(directory.path())
+#     .with_env("DB_CONNECTION", "sqlite").with_env("DATABASE_URL", "sqlite::memory:")
     .with_providers(|providers| { providers.add(service_provider()); })
     .with_events(|events, _| { observe::<Article>(events); })
     .create();
-# let _ = app;
+# app.command("migrate --force --no-interaction").await.assert_successful();
+# app.scope(async || -> laravel::Result<()> {
+# laravel::db::default_connection()?.schema().create("articles", |table| {
+#     table.id();
+#     table.string("title");
+#     table.text("text");
+# }).await?;
+
+let mut article = create!(Article { title: "Draft", text: "Article text" }).await?;
+update!(article { title: "Published" }).await?;
+article.delete().await?;
+
+let activities = Activity::query().order_by(Activity::id).get().await?;
+assert_eq!(activities.len(), 3);
+assert_eq!(activities[1].attribute_changes["old"]["title"], "Draft");
+assert_eq!(activities[1].attribute_changes["attributes"]["title"], "Published");
+# Ok(())
+# }).await?;
+# Ok(())
+# }
 ```
 
 Register each model once. Ordinary native `create!`, `update!`, `delete` and `destroy`
 operations dispatch `Created<M>`, `Updated<M>` and `Deleted<M>` events. The package listens
-inside the write's transaction. It does not replace model persistence or implement a second ORM.
-No separate `LoggedModels` repository is needed.
+inside the write's transaction.
 
 A create records selected new values under `attributes`. Updates use the native `Changes<M>`
 old values, under `old`, and new values under `attributes`. Deletes record the last values

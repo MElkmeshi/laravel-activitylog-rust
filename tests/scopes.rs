@@ -37,12 +37,12 @@ async fn native_container_override_applies_logger_hooks_to_model_observers(
         .await
         .assert_successful();
     let logger = ActivityLog::default();
-    logger.before_logging(std::sync::Arc::new(|draft| {
+    logger.before_logging(|draft| {
         draft
             .properties
             .insert("policy".into(), "application".into());
         Ok(())
-    }));
+    });
     app.swap(logger);
     create!(common::Code {
         id: "010",
@@ -75,7 +75,7 @@ async fn causer_scopes_cover_observers_restore_after_errors_and_resolve_lazily(
         .await?;
         let result: Result<()> = with_causer(None, async {
             logger.activity().log("anonymous scope").await?;
-            Err(Error::Invalid("stop".into()))
+            Err(laravel::Error::msg("stop").into())
         })
         .await;
         assert!(result.is_err());
@@ -137,7 +137,7 @@ async fn without_logging_preserves_other_model_listeners_and_previous_disabled_s
         })
         .await?;
         let result: Result<()> =
-            without_logging(async { Err(Error::Invalid("stop".into())) }).await;
+            without_logging(async { Err(laravel::Error::msg("stop").into()) }).await;
         assert!(result.is_err());
         assert!(!logger.is_enabled());
         Ok::<(), laravel::Error>(())

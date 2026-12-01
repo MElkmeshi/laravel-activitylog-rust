@@ -2,7 +2,7 @@ use serde_json::json;
 use spatie_activitylog::{LogOptions, ModelRef, ModelSnapshot};
 
 fn snapshot(value: serde_json::Value) -> ModelSnapshot {
-    let attributes = value.as_object().unwrap().clone();
+    let attributes: spatie_activitylog::Attributes = serde_json::from_value(value).unwrap();
     ModelSnapshot {
         reference: ModelRef::new("article", 7),
         raw_attributes: attributes.clone(),
