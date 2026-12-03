@@ -8,7 +8,7 @@ Install version 0.1.1 from crates.io:
 ```toml
 [dependencies]
 spatie-laravel-activitylog = "0.1.1"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
 Use Rust 1.99 or newer. The package enables Laravel's backend-neutral `database` feature,
