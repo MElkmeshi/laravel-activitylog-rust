@@ -4,19 +4,20 @@ use crate::{
 use laravel::{
     container::Inject,
     event::{Dispatcher, Event},
-    foundation::ServiceProvider,
     model::{Created, Deleted, Updated},
 };
 use spatie_package_tools::Package;
 
 /// Install configuration, migrations, a transient logger and the cleanup command.
-pub fn service_provider() -> impl ServiceProvider {
+/// Call `.without_migrations()` when the application owns the schema.
+pub fn service_provider() -> Package {
     service_provider_with_model::<Activity>()
 }
 
 /// Install an application-defined native activity model.
 /// The application owns its schema and registers observers with `observe_with_model`.
-pub fn service_provider_with_model<M: ActivityRecord>() -> impl ServiceProvider {
+/// Call `.without_migrations()` to skip the bundled `activity_log` migration.
+pub fn service_provider_with_model<M: ActivityRecord>() -> Package {
     Package::new("activitylog")
         .config(|config, env| {
             config.set(Config {

@@ -56,4 +56,6 @@ required between 0.1.1 and 0.2.0.
   The current crate line is 0.2 on crates.io.
 
 Back up existing tables before importing data. Do not run the create-table migration over
-an existing table. Custom schemas and model destinations remain application-owned.
+an existing table; register `service_provider().without_migrations()` instead. This skips
+all bundled migrations, including future additions. Custom schemas and model destinations
+remain application-owned, including any missing tables or columns.

@@ -3,11 +3,11 @@ title: Installation and setup
 weight: 4
 ---
 
-Install version 0.2.1 from crates.io:
+Install version 0.2.2 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-activitylog = "0.2.1"
+spatie-laravel-activitylog = "0.2.2"
 laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
@@ -38,7 +38,7 @@ assert_eq!(app.config().section::<Config>().clean_after_days, 365);
 ```
 
 The Cargo package is `spatie-laravel-activitylog`; Rust imports remain `spatie_activitylog`.
-The provider uses `spatie-laravel-package-tools` 0.1.0 from crates.io.
+The provider uses `spatie-laravel-package-tools` 0.1.5 from crates.io.
 CI uses `SPATIE_GITHUB_TOKEN` for Git authentication when set. Public dependencies do not require it.
 
 `ACTIVITYLOG_ENABLED` defaults to true. `ACTIVITYLOG_BUFFER_ENABLED` defaults to false.
@@ -50,6 +50,17 @@ Configure the framework's `DB_CONNECTION=sqlite` and `DATABASE_URL`. Run the app
 `migrate` command. The provider adds the package's native migration to the normal migrator,
 which records it in `migrations`. Alternatively, add `spatie_activitylog::migrations()`
 to your own migration set. Do not register it twice.
+
+### Using an existing table
+
+When the application owns the schema, register `service_provider().without_migrations()`.
+For a custom model, use `service_provider_with_model::<Audit>().without_migrations()`.
+This keeps the logger and cleanup command but skips all bundled migrations, including
+future additions. Auto-registration remains enabled without this call.
+
+Unlike PHP's published migrations, Rust migrations are embedded in the crate. The application
+must supply any missing tables and columns and check that its schema is compatible.
+Opting out does not validate or upgrade an existing PHP database.
 
 The package's `build.rs` watches `database/migrations`, so adding or renaming a bundled
 migration triggers recompilation. Application-owned migration directories need their
