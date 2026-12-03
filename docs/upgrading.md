@@ -3,15 +3,27 @@ title: Upgrading
 weight: 7
 ---
 
+## From 0.2.0 to 0.2.1
+
+`Activity::subject_id` and `Activity::causer_id` are now `Option<ModelKey>` instead of
+`Option<String>`, so rows written by the PHP package, whose `nullableMorphs` key columns are
+integers, can be read. `ModelKey` dereferences to `str`, so `as_deref()` keeps working; call
+`String::from(key)` where an owned string is needed. Empty `properties` and
+`attribute_changes` are now stored as `[]`, as PHP stores them, instead of `{}`.
+
+This patch release includes a public field type change. See
+[installation and setup](installation-and-setup.md) for the limitations of integer-keyed
+PostgreSQL tables. No migration is needed for the package's existing text-keyed schema.
+
 ## From 0.1.0 to 0.1.1
 
 Select `database-sqlite`, `database-mysql` or `database-postgres` on your application's
 Laravel dependency. This patch release no longer enables SQLite transitively.
 Transactional observers, authentication and custom activity models are unchanged.
 
-Version 0.2.0 was published before the patch-only policy and contains the same fixes.
-Applications staying on the 0.1 line should select `spatie-laravel-activitylog = "0.1.1"`.
-No data migration is required between these releases.
+Version 0.2.0 contains the same fixes as 0.1.1. The current release line is 0.2;
+update to `spatie-laravel-activitylog = "0.2.1"` for later fixes. No data migration is
+required between 0.1.1 and 0.2.0.
 
 ## From an earlier checkout
 
@@ -41,7 +53,7 @@ No data migration is required between these releases.
   and changes made in `tap` remain authoritative. Use `with_causer` for actor overrides
   spanning automatic model events, and `without_logging` to suppress those events' logs.
 - CI uses `SPATIE_GITHUB_TOKEN` only when set; public Git dependencies work without it.
-  The current crate line is 0.1.1 on crates.io.
+  The current crate line is 0.2 on crates.io.
 
 Back up existing tables before importing data. Do not run the create-table migration over
 an existing table. Custom schemas and model destinations remain application-owned.

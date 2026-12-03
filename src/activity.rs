@@ -2,6 +2,7 @@ use crate::{Attributes, Result};
 use laravel::{db, model::model, time::Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::{fmt, ops::Deref};
 
 /// A polymorphic identity derived from a real framework model's metadata and key.
 /// Keys are stored as text so integer, UUID, ULID and string models can share a log.
@@ -32,6 +33,92 @@ impl ModelRef {
     }
 }
 
+/// A stored morph key, read from a text column or from an integer column such as the one
+/// PHP's `nullableMorphs` creates. Integer keys are read as their decimal text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ModelKey(String);
+
+impl ModelKey {
+    /// Return the key as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Deref for ModelKey {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for ModelKey {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ModelKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<String> for ModelKey {
+    fn from(key: String) -> Self {
+        Self(key)
+    }
+}
+
+impl From<ModelKey> for String {
+    fn from(key: ModelKey) -> Self {
+        key.0
+    }
+}
+
+impl PartialEq<str> for ModelKey {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for ModelKey {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl From<ModelKey> for db::Value<'_> {
+    fn from(key: ModelKey) -> Self {
+        key.0.into()
+    }
+}
+
+impl<'a> From<&'a ModelKey> for db::Value<'a> {
+    fn from(key: &'a ModelKey) -> Self {
+        key.0.as_str().into()
+    }
+}
+
+impl db::Nullable for ModelKey {
+    fn null() -> db::Value<'static> {
+        String::null()
+    }
+}
+
+impl db::Decode for ModelKey {
+    fn decode(row: &db::AnyRow, index: usize) -> laravel::Result<Self> {
+        String::decode(row, index).map(Self).or_else(|text_error| {
+            i64::decode(row, index)
+                .map(|key| Self(key.to_string()))
+                .or_else(|_| u64::decode(row, index).map(|key| Self(key.to_string())))
+                .map_err(|_| text_error)
+        })
+    }
+}
+
 /// A persisted activity. This is a native ORM model, not a persistence adapter.
 #[model(table = "activity_log")]
 pub struct Activity {
@@ -43,17 +130,17 @@ pub struct Activity {
     pub description: String,
     /// Subject morph name.
     pub subject_type: Option<String>,
-    /// Subject primary key encoded as text.
-    pub subject_id: Option<String>,
+    /// Subject primary key, from a text or integer column.
+    pub subject_id: Option<ModelKey>,
     /// Actor morph name.
     pub causer_type: Option<String>,
-    /// Actor primary key encoded as text.
-    pub causer_id: Option<String>,
+    /// Actor primary key, from a text or integer column.
+    pub causer_id: Option<ModelKey>,
     /// Model event or application-defined event name.
     pub event: Option<String>,
-    /// Selected new attributes and old values for model events.
+    /// Selected new attributes and old values for model events; `[]` when empty, as PHP stores it.
     pub attribute_changes: Value,
-    /// Application-supplied JSON properties.
+    /// Application-supplied JSON properties; `[]` when empty, as PHP stores it.
     pub properties: Value,
     /// Activity creation time.
     pub created_at: Timestamp,
@@ -119,8 +206,8 @@ impl ActivityDraft {
             causer_type: self.causer.as_ref().map(|r| r.kind.clone()),
             causer_id: self.causer.as_ref().map(|r| r.id.clone()),
             event: self.event.clone(),
-            attribute_changes: Value::Object(self.attribute_changes.clone()),
-            properties: Value::Object(self.properties.clone()),
+            attribute_changes: php_json(&self.attribute_changes),
+            properties: php_json(&self.properties),
             created_at: self.created_at,
             updated_at: self.updated_at,
         };
@@ -157,6 +244,15 @@ impl ActivityDraft {
             values = values.set(key.clone(), value);
         }
         Ok(values)
+    }
+}
+
+/// PHP's `json_encode` writes an empty collection as a list.
+fn php_json(attributes: &Attributes) -> Value {
+    if attributes.is_empty() {
+        Value::Array(Vec::new())
+    } else {
+        Value::Object(attributes.clone())
     }
 }
 

@@ -3,11 +3,11 @@ title: Installation and setup
 weight: 4
 ---
 
-Install version 0.1.1 from crates.io:
+Install version 0.2.1 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-activitylog = "0.1.1"
+spatie-laravel-activitylog = "0.2.1"
 laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
@@ -58,6 +58,14 @@ own Cargo directory watch, as described in Laravel's package development guide.
 `Activity` is a native ORM model over the default `activity_log` table. Properties and
 changes are JSON; timestamps use `laravel::time::Timestamp`. Polymorphic IDs are text,
 including integer IDs, UUIDs, ULIDs and string IDs such as `007`.
+
+Existing tables created by the PHP package can also have integer morph columns.
+`Activity` reads these keys as decimal text through `ModelKey`. Writes and
+`ActivityQuery` filters still bind keys as text. SQLite and MySQL convert those bindings
+for integer columns, but PostgreSQL requires typed bindings. Use text morph columns or
+application-owned typed queries and writes for integer-keyed PostgreSQL tables.
+Keep the existing table and migration history; do not run the bundled create-table
+migration over it. Empty properties and changes are written as `[]`.
 
 The provider registers a transient logger. A fresh resolution starts with fresh state,
 so a previous request's causer or disabled flag cannot leak. Keep and clone one logger

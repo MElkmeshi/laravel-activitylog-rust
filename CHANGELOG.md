@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 - 2026-12-03
+
+- Read integer `subject_id` and `causer_id` columns, as created by the PHP package's `nullableMorphs`, through the new `ModelKey` type. Text keys keep working.
+- Store empty `properties` and `attribute_changes` as `[]`, matching PHP's `json_encode` of an empty collection.
+- Decode the full unsigned integer key range on MySQL and document typed bindings for integer-keyed PostgreSQL tables.
+- Allow pre-1.0 Laravel Rust and package-tools releases, with tests for the lowest supported and latest versions.
+
 ## 0.1.1
 
 - Stop enabling SQLite for consuming applications. Select a database driver on the application's Laravel dependency when upgrading from 0.1.0, despite the patch version.

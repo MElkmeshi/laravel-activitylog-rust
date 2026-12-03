@@ -12,7 +12,7 @@ mod scope;
 
 pub use scope::{with_causer, without_logging};
 
-pub use activity::{Activity, ActivityDraft, ActivityQuery, ModelRef, migrations};
+pub use activity::{Activity, ActivityDraft, ActivityQuery, ModelKey, ModelRef, migrations};
 pub use cleanup::CleanActivityLog;
 pub use config::{BufferConfig, Config};
 pub use laravel::model::Model;
