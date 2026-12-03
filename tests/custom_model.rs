@@ -66,7 +66,7 @@ fn application() -> Application {
         .with_env("DB_CONNECTION", "sqlite")
         .with_env("DATABASE_URL", "sqlite::memory:")
         .with_providers(|providers| {
-            providers.add(service_provider_with_model::<TenantActivity>());
+            providers.add(service_provider_with_model::<TenantActivity>().without_migrations());
         })
         .with_migrations(common::test_migrations())
         .with_events(|events, _| {
@@ -130,7 +130,12 @@ async fn provider_observers_buffer_queries_and_cleanup_use_the_custom_native_mod
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].tenant, "spatie");
     assert_eq!(rows[0].event.as_deref(), Some("created"));
-    assert_eq!(Activity::query().count().await?, 0);
+    assert!(
+        !db::connection("sqlite")?
+            .schema()
+            .has_table("activity_log")
+            .await?
+    );
     let buffered = ModelActivityLog::<TenantActivity>::for_model(Config {
         buffer: BufferConfig { enabled: true },
         ..Config::default()

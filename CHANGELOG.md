@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Add `.without_migrations()` to the default and custom-model providers through Package Tools 0.1.5 without changing public configuration structs. Auto-registration remains enabled by default.
+- Keep logging and cleanup commands when applications own an existing table. Opting out skips all bundled migrations, including future additions; applications must supply missing schema.
+- Thanks to MElkmeshi for reporting the collision and contributing the existing-table regression scenario in #13.
+
 ## 0.2.1 - 2026-12-03
 
 - Read integer `subject_id` and `causer_id` columns, as created by the PHP package's `nullableMorphs`, through the new `ModelKey` type. Text keys keep working.
