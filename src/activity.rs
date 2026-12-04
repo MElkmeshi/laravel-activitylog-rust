@@ -273,7 +273,7 @@ pub(crate) fn get_path<'a>(attributes: &'a Attributes, path: &str) -> Option<&'a
 
 /// Package migrations, registered automatically by the service provider.
 pub fn migrations() -> db::Migrations {
-    db::migrations!("database/migrations")
+    spatie_package_tools::migrations!("database/migrations")
 }
 
 /// Filters apply in SQL, ordered by ascending activity ID.

@@ -38,7 +38,7 @@ assert_eq!(app.config().section::<Config>().clean_after_days, 365);
 ```
 
 The Cargo package is `spatie-laravel-activitylog`; Rust imports remain `spatie_activitylog`.
-The provider uses `spatie-laravel-package-tools` 0.1.5 from crates.io.
+The provider uses `spatie-laravel-package-tools` 0.1.6 or newer from crates.io to register migrations on Laravel Rust 0.1 and 0.2.
 CI uses `SPATIE_GITHUB_TOKEN` for Git authentication when set. Public dependencies do not require it.
 
 `ACTIVITYLOG_ENABLED` defaults to true. `ACTIVITYLOG_BUFFER_ENABLED` defaults to false.

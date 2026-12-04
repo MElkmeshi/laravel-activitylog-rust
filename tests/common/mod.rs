@@ -71,7 +71,7 @@ pub async fn app() -> laravel::Result<(tempfile::TempDir, Application)> {
 }
 
 pub fn test_migrations() -> db::Migrations {
-    db::migrations!("tests/migrations")
+    spatie_package_tools::migrations!("tests/migrations")
 }
 
 pub async fn app_env(environment: &str) -> laravel::Result<(tempfile::TempDir, Application)> {

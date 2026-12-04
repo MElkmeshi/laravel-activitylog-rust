@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Register bundled migrations on Laravel Rust 0.1 and 0.2 through Package Tools 0.1.6. Laravel 0.1.0 remains supported.
+- Test the newest published Laravel release in CI alongside the oldest supported version.
+
 ## 0.2.2
 
 - Add `.without_migrations()` to the default and custom-model providers through Package Tools 0.1.5 without changing public configuration structs. Auto-registration remains enabled by default.
