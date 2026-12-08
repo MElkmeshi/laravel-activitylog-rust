@@ -131,7 +131,7 @@ impl<M: ActivityRecord> ModelActivityLog<M> {
             None => query,
         }
     }
-    fn connection(&self) -> laravel::Result<db::AnyConnection> {
+    fn connection(&self) -> laravel::Result<db::Connection> {
         match &self.config.database_connection {
             Some(name) => db::connection(name),
             None => db::default_connection(),

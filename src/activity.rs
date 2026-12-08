@@ -109,7 +109,7 @@ impl db::Nullable for ModelKey {
 }
 
 impl db::Decode for ModelKey {
-    fn decode(row: &db::AnyRow, index: usize) -> laravel::Result<Self> {
+    fn decode(row: &db::Row, index: usize) -> laravel::Result<Self> {
         String::decode(row, index).map(Self).or_else(|text_error| {
             i64::decode(row, index)
                 .map(|key| Self(key.to_string()))
