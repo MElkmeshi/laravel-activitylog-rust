@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 - 2026-12-09
+
+- Support Laravel Rust 0.3 and require its unified database API.
+- Require Package Tools 0.1.8 for Laravel Rust 0.3 migrations and update yanked lockfile dependencies.
+- Thanks to Mohamed Elkmeshi (@MElkmeshi) for the Laravel Rust 0.3 support.
+
 ## 0.2.4 - 2026-12-07
 
 - Require serde_json 1.0.157 or later to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.

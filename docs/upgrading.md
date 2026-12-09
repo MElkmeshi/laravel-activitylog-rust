@@ -3,6 +3,10 @@ title: Upgrading
 weight: 7
 ---
 
+## From 0.2.4 to 0.2.5
+
+Upgrade Laravel Rust to 0.3 or newer. Laravel Rust replaced `AnyTransaction`, `AnyConnection` and `AnyRow` with concrete database types; Activitylog's migrations and row decoding now use that API. Existing activity data needs no migration. Applications staying on Laravel Rust 0.1 or 0.2 must use Activitylog 0.2.4 or earlier.
+
 ## From 0.2.0 to 0.2.1
 
 `Activity::subject_id` and `Activity::causer_id` are now `Option<ModelKey>` instead of
